@@ -422,6 +422,8 @@ interface Site {
   call: Extract<IrExpr, { kind: "call" }>;
   keys: (string[] | null)[];
   unsafe: Set<string>;
+  /** Where the loop can also run its hits by one runtime loop (SCRIPTC_CRRUN). */
+  run?: RunPlan;
 }
 
 const storedValue = (s: IrStmt): { arr: IrExpr; key: IrExpr; value: IrExpr } | null => {
@@ -434,6 +436,169 @@ const storedValue = (s: IrStmt): { arr: IrExpr; key: IrExpr; value: IrExpr } | n
 };
 
 const PRIMITIVE_ARG = new Set(["dyn", "f64", "bool", "string"]);
+
+/* THE RUN OF HITS (SCRIPTC_CRRUN=1, off by default). Where the qualified store is the whole body of a counted loop, the turns whose call is a
+ * hit can be stored by one runtime loop (scr_cr_run), which compares borrowed operands with the entries and leaves, before any effect of the
+ * turn, at the first one that is not plainly a hit. The turn it leaves at runs as written.
+ *
+ * THE RULE. The loop is `for (..; i < bound; i++) dest[i] = f(operands)` and writes nothing else. The bound and each operand are read from a
+ * `base` the loop cannot change, which runs nothing and is not, and may not hold, the destination: the loop writes dest, so a read of one of
+ * its elements (`dest[40].type`) changes in the middle. An operand is `base`, property names read from it (as plain data, by the runtime), and
+ * the element at the counter, in that order. Nothing of the program runs inside the runtime loop: it reads plain data and moves references, and
+ * the only reference it drops is a hole or a primitive (else it leaves). So the epoch, the entries and what was read at its entry hold until it
+ * leaves. */
+export interface RunPlan {
+  counter: string;
+  /** Each operand of the call: `base`, then the properties `path`, then (element) the element at the counter. */
+  ops: { element: boolean; path: string[]; base: IrExpr }[];
+  bound: IrExpr;
+  /** The bound is `bound.length`, read by the runtime from a plain array. */
+  length: boolean;
+  dest: IrExpr;
+}
+
+const RUN_OPS = 12;
+const RUN_NAMES = 24;
+
+/** The locals that may hold what `root` holds: those an assignment of one to the other joins, either way round. */
+function holdersOf(fn: IrFunction, root: string): Set<string> {
+  const held = new Set([root]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    each(fn.body, (n) => {
+      if (n.kind !== "varDecl" && n.kind !== "assign") return;
+      const id = n["localId"] as string;
+      const from = (unwrap(n.kind === "varDecl" ? n["init"] : n["value"]) as Node | null);
+      const other = from !== null && from.kind === "varRef" ? (from["localId"] as string) : null;
+      if (other === null || held.has(id) === held.has(other)) return;
+      held.add(id).add(other);
+      grew = true;
+    });
+  }
+  return held;
+}
+
+/** Why an expression cannot be read once for the whole run, or null: it must run nothing, throw nothing and name neither the counter nor
+ * anything that may hold the destination. */
+function moves(e: unknown, counter: string, dest: ReadonlySet<string>): string | null {
+  if (!isNode(e)) return "nothing";
+  if (e.kind === "numLit" || e.kind === "strLit" || e.kind === "boolLit" || e.kind === "unitLit") return null;
+  if (e.kind === "varRef") {
+    const id = e["localId"] as string;
+    if (id === counter) return "the counter";
+    return dest.has(id) ? "the destination, which the loop writes" : null;
+  }
+  if (e.kind === "dynFrom") return moves(e["value"], counter, dest);
+  if (e.kind === "fieldGet" || e.kind === "recordGet") return moves(e["obj"], counter, dest);
+  let named = false;
+  each(e, (n) => {
+    if (n.kind === "varRef" && dest.has(n["localId"] as string)) named = true;
+  });
+  return named ? "the destination, which the loop writes" : `a ${e.kind}`;
+}
+
+const isCounter = (e: unknown, counter: string): boolean => {
+  let v = unwrap(e) as Node | null;
+  if (v !== null && v.kind === "toString") v = unwrap(v["operand"]) as Node | null;
+  return v !== null && v.kind === "varRef" && v["localId"] === counter;
+};
+
+function runPlan(fn: IrFunction, loop: IrStmt, store: IrStmt, call: Extract<IrExpr, { kind: "call" }>, keys: (string[] | null)[]): RunPlan | string {
+  if (loop.kind !== "for") return `a ${loop.kind} loop`;
+  let body = loop.body;
+  while (body.length === 1 && body[0]!.kind === "block") body = body[0]!.body;
+  if (body.length !== 1 || body[0] !== store) return "the store is not the whole body";
+  const update = loop.update as unknown as Node | null;
+  if (update === null || loop.cond === null) return "no step or no condition";
+  let counter: string | null = null;
+  const step = update.kind === "exprStmt" ? (update["expr"] as Node) : update;
+  if (step.kind === "incDec" && step["op"] === "+") counter = step["localId"] as string;
+  else if (step.kind === "assign") {
+    const v = unwrap(step["value"]) as Node | null;
+    const one = v === null ? null : (unwrap(v["right"]) as Node | null);
+    if (v !== null && v.kind === "bin" && v["op"] === "+" && varOf(v["left"]) === step["localId"] && one !== null && one.kind === "numLit" && one["value"] === 1) counter = step["localId"] as string;
+  }
+  if (counter === null) return "the step does not add one to a counter";
+  const local = fn.locals.find((l) => l.id === counter);
+  if (local === undefined || local.boxed === true || local.type.kind !== "f64") return "the counter is not a number local of its own";
+  const cond = loop.cond as unknown as Node;
+  const sides = cond.kind === "bin" && cond["op"] === "<" ? [cond["left"], cond["right"]] : cond.kind === "libCall" && cond["fn"] === "dyn.lt" ? (cond["args"] as unknown[]) : null;
+  if (sides === null || !isCounter(sides[0], counter)) return "the condition is not `counter < bound`";
+  let bound = sides[1] as Node;
+  let length = false;
+  const read = unwrap(bound) as Node | null;
+  if (read !== null && read.kind === "dynKeyGet" && nameOf(read["key"]) === "length") {
+    bound = read["value"] as Node;
+    length = true;
+  }
+  const v = storedValue(store)!;
+  if (store.kind !== "exprStmt") return "the array is typed";
+  const root = v.arr.type.kind === "dyn" ? varOf(unwrap(v.arr)) : null;
+  if (root === null) return "the array is not an untyped local";
+  if (!isCounter(v.key, counter)) return "the store is not at the counter";
+  const dest = holdersOf(fn, root);
+  const held = moves(bound, counter, dest);
+  if (held !== null) return `the bound reads ${held}`;
+  if (call.args.length > RUN_OPS) return "the key is too wide";
+  let names = 0;
+  const ops: RunPlan["ops"] = [];
+  for (let i = 0; i < call.args.length; i++) {
+    let at = unwrap(call.args[i]!) as Node | null;
+    let element = false;
+    const path: string[] = [];
+    if (at !== null && at.kind === "dynKeyGet" && isCounter(at["key"], counter)) {
+      element = true;
+      at = unwrap(at["value"]);
+    }
+    while (at !== null && at.kind === "dynKeyGet" && nameOf(at["key"]) !== null) {
+      path.unshift(nameOf(at["key"])!);
+      at = unwrap(at["value"]);
+    }
+    const why = at === null ? "nothing" : moves(at, counter, dest);
+    if (why !== null) return `operand ${i} reads ${why}`;
+    const base = at as unknown as IrExpr;
+    if ((element || path.length > 0) && base.type.kind !== "dyn") return `operand ${i} is read from a ${base.type.kind}`;
+    names += path.length + (keys[i]?.length ?? 0);
+    ops.push({ element, path, base });
+  }
+  if (names > RUN_NAMES) return "the key is too wide";
+  return { counter, ops, bound: bound as unknown as IrExpr, length, dest: v.arr };
+}
+
+/** Before a turn of a loop that has a cache: the runtime takes the hits from the counter on, and the turn it stops at runs as written. */
+function runBefore(site: Site, plan: RunPlan, cache: IrExpr, cached: IrExpr, local: (name: string, type: IrType) => IrLocal): void {
+  const loc = site.store.loc;
+  const loop = site.loop as Extract<IrStmt, { kind: "for" }>;
+  const copy = <T>(v: T): T =>
+    (Array.isArray(v) ? v.map(copy) : v !== null && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "type" || k === "loc" ? x : copy(x)])) : v) as T;
+  const boxed = (e: IrExpr): IrExpr => (e.type.kind === "dyn" ? copy(e) : ({ kind: "dynFrom", value: copy(e), type: DYN, loc } as IrExpr));
+  const num = (value: number): IrExpr => ({ kind: "numLit", value, type: F64, loc }) as IrExpr;
+  const at: IrExpr = { kind: "varRef", localId: plan.counter, type: F64, loc } as IrExpr;
+  const next = local("next", F64);
+  const ref: IrExpr = { kind: "varRef", localId: next.id, type: F64, loc } as IrExpr;
+  const take: IrStmt[] = [];
+  plan.ops.forEach((op, i) => {
+    const fields = site.keys[i]!;
+    // 1: the key holds values read from it; 2: it is the element of that base at the counter; the rest counts the path, named first
+    take.push(call("cr.runop", [copy(cache), boxed(op.base), num((fields === null ? 0 : 1) + (op.element ? 2 : 0) + 4 * op.path.length)], VOID, loc));
+    for (const f of [...op.path, ...(fields ?? [])]) take.push(call("cr.runfield", [copy(cache), { kind: "strLit", value: f, type: STRING, loc } as IrExpr], VOID, loc));
+  });
+  take.push({ kind: "varDecl", localId: next.id, init: lib("cr.run", [copy(cache), copy(at), boxed(plan.bound), num(plan.length ? 1 : 0), boxed(plan.dest)], F64, loc), loc });
+  // only a run that advanced asks the condition again: it saw a plain bound there
+  const past: IrExpr = { kind: "unary", op: "!", operand: copy(loop.cond!), type: BOOL, loc } as unknown as IrExpr;
+  take.push({
+    kind: "if",
+    cond: { kind: "bin", op: ">", left: ref, right: copy(at), type: BOOL, loc } as IrExpr,
+    then: [
+      { kind: "assign", localId: plan.counter, value: copy(ref), loc } as IrStmt,
+      { kind: "if", cond: past, then: [{ kind: "break", loc } as IrStmt], else_: null, loc },
+    ],
+    else_: null,
+    loc,
+  });
+  const ready: IrExpr = { kind: "bin", op: ">", left: lib("cr.runready", [copy(cache)], F64, loc), right: num(0), type: BOOL, loc } as IrExpr;
+  loop.body.unshift({ kind: "if", cond: copy(cached), then: [{ kind: "if", cond: ready, then: take, else_: null, loc }], else_: null, loc });
+}
 
 /** Reads that no call can change: literals, operators, and locals of this frame that no closure shares. */
 function steady(e: unknown, boxed: ReadonlySet<string>): boolean {
@@ -512,9 +677,18 @@ function findSites(mod: IrModule, report: string[]): Site[] {
         // the loop goes inside a try / finally that shuts the door, and no jump may cross a finally
         const away = leaves(loop);
         if (away !== null) return miss(`the loop jumps out to the label ${away}`);
-        sites.push({ fn, holder, loop, list, store, call, keys, unsafe: uses.unsafe });
+        const site: Site = { fn, holder, loop, list, store, call, keys, unsafe: uses.unsafe };
+        sites.push(site);
         const key = keys.map((f) => (f === null ? "value" : `fields(${f.join(",")})`)).join(",");
         report.push(`CALLREUSE qualifies ${where} key=[${key}] read=[${[...uses.unsafe].sort().join(",")}]`);
+        if (process.env["SCRIPTC_CRRUN"] === "1") {
+          const plan = runPlan(fn, loop, store, call, keys);
+          if (typeof plan === "string") report.push(`CALLREUSE run miss ${where}: ${plan}`);
+          else {
+            site.run = plan;
+            report.push(`CALLREUSE run qualifies ${where}`);
+          }
+        }
       }
     };
     walk(fn.body);
@@ -664,6 +838,7 @@ function rewrite(site: Site, id: number, short: number, verify: boolean): void {
   const watched: IrStmt = { kind: "tryCatch", tryBody: [site.loop], catchBody: null, catchLocalId: null, finallyBody: [call("cr.leave", [ref(was)], VOID, loc)], loc };
   const ended: IrStmt = { kind: "if", cond: cached, then: [call("cr.end", [ref(cache)], VOID, loc)], else_: null, loc };
   site.holder.splice(where, 1, decl(cache, null), decl(turn, num(0)), decl(was, lib("cr.enter", [], F64, loc)), watched, ended);
+  if (site.run !== undefined) runBefore(site, site.run, ref(cache), cached, local);
 }
 
 /** The pass. Returns what it saw and did, one line each (printed under SCRIPTC_CALLREUSE=report). */
@@ -721,14 +896,14 @@ export function callReusePass(mod: IrModule): string[] {
     else fns.push({ name, flags: 4, dynmask: 0 });
   }
   for (const name of reach) mark(mod, byName.get(name)!, reach, new Map());
-  if (audit === "1" || audit === "plant") {
+  if (audit === "1" || audit === "entry" || audit === "plant") {
     for (const fn of outside) {
       const loc = fn.body[0]?.loc ?? sites[0]!.store.loc;
       fn.body.unshift(call("cr.audit", [{ kind: "strLit", value: fn.name, type: STRING, loc } as IrExpr], VOID, loc));
     }
   }
   const short = Number(process.env["SCRIPTC_CALLREUSE_MIN"] ?? SHORT_ENTRY);
-  sites.forEach((site, i) => rewrite(site, i, short, process.env["SCRIPTC_CALLREUSE_AUDIT"] === "1"));
-  mod.callReuse = { fns, unmarkedTwins, audit: audit === "plant" ? 2 : audit === "1" ? 1 : 0 };
+  sites.forEach((site, i) => rewrite(site, i, short, audit === "1" || audit === "entry"));
+  mod.callReuse = { fns, unmarkedTwins, audit: audit === "plant" ? 2 : audit === "entry" ? 3 : audit === "1" ? 1 : 0 };
   return report;
 }

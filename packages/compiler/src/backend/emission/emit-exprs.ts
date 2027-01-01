@@ -4910,6 +4910,14 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_bc_try(${args.map((a) => a.name).join(", ")})`);
           case "bc.keep":
             return stmt(`scr_bc_keep(${args.map((a) => a.name).join(", ")})`);
+          case "cr.runready":
+            return finish(`scr_cr_run_ready(${arg(0)})`);
+          case "cr.runop":
+            return stmt(`scr_cr_run_op(${args.map((a) => a.name).join(", ")})`);
+          case "cr.runfield":
+            return stmt(`scr_cr_run_field(${args.map((a) => a.name).join(", ")})`);
+          case "cr.run":
+            return finish(`scr_cr_run(${args.map((a) => a.name).join(", ")})`);
           case "tc.new":
             return finish(`scr_tc_new(${args.map((a) => a.name).join(", ")})`);
           case "tc.find":
