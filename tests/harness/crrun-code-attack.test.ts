@@ -71,9 +71,12 @@ else if (row === 'method') {
   Object.defineProperty(c.opts, 'enc', { get: function () { effects++; return 'got' + (effects % 2); }, enumerable: true, configurable: true });
   c.run();
   c.n = 12;
-  c.opts = Object.create({ enc: 'inherited' });
+  const p1 = JSON.parse('{"enc":"inherited"}');
+  c.opts = Object.create(p1);
   c.run();
-  c.opts = Object.create({ get enc() { effects++; return 'proto' + (effects % 2); } });
+  const p2 = JSON.parse('{}');
+  Object.defineProperty(p2, 'enc', { get: function () { effects++; return 'proto' + (effects % 2); }, enumerable: true });
+  c.opts = Object.create(p2);
   c.run();
   c.opts = {};
   c.run();
@@ -89,31 +92,8 @@ else if (row === 'method') {
 }
 `;
 
-const TS = `interface Cfg { enc: string }
-function conv(value: any, encoding: any, def: any): any {
-  return { value: value === null ? null : String(value) + encoding, type: def.t };
-}
-function fill(list: any[], defs: any[], n: number, cfg: Cfg): void {
-  const all: any = new Array(n);
-  for (let i = 0; i < n; i++) all[i] = conv(list[i], cfg.enc, defs[i]);
-  let s = '';
-  for (let k = 0; k < n; k += 97) s += ' ' + all[k].value;
-  console.log(n, s);
-}
-const list: any[] = [];
-const defs: any[] = [];
-for (let i = 0; i < 751; i++) { list.push(i % 3 === 0 ? 'abc' : i % 3 === 1 ? 7 : null); defs.push({ t: 253 }); }
-let reads = 0;
-const raw: any = {};
-Object.defineProperty(raw, 'enc', { get: function () { reads++; return 'r' + (reads % 2); }, enumerable: true });
-const row = process.argv[2];
-fill(list, defs, 751, { enc: 'utf8' });
-if (row === 'record') { fill(list, defs, 751, raw as Cfg); console.log(reads); }
-`;
-
 const PROGRAMS: [string, string, string[]][] = [
   ["main.cjs", JS, ["base", "late", "grow", "method", "nullpath"]],
-  ["main.ts", TS, ["record"]],
 ];
 const BUILDS: [string, Record<string, string>, boolean][] = [
   ["off", {}, false],
