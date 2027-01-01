@@ -15,7 +15,10 @@ for m in plain san; do
   node $cli build p0.ts --backend c --provenance-sources $s --keep-c -o $m.bin > $m.log 2>&1; echo "BUILD $m rc=$?"
   ./$m.bin > $m.out 2> $m.err; echo "RUN $m rc=$?"
 done
-grep -a -m12 '^ *#[0-9]\|ERROR' san.err | cut -c1-200 | sed 's/^/STACK /'
-gdb -batch -ex run -ex bt -ex 'frame 1' -ex 'info line *$pc' ./plain.bin 2>&1 | grep -a '^#\|signal\|Line ' | cut -c1-200 | sed 's/^/GDB /'
-f=$(find /tmp/x -name 'p0.c' | head -1); echo "CFILE $f $(wc -l < $f)"
-grep -a -n '' $f | sed 's/^/C /' | cut -c1-260
+node $cli build p0.ts --backend llvm --provenance-sources -o llvm.bin > llvm.log 2>&1; echo "BUILD llvm rc=$?"
+for b in plain llvm; do
+  gdb -batch -ex 'break main' -ex run -ex 'x/24i $pc' -ex 'break sc_dfa_rzmjos' -ex 'break atexit' -ex 'break __cxa_atexit' -ex continue -ex bt -ex 'info registers rip rsp rdi rsi rdx' -ex 'x/4ga $sp' -ex continue -ex bt -ex 'x/4ga $sp' -ex continue -ex bt -ex 'x/4ga $sp' ./$b.bin 2>&1 | grep -av '^$' | cut -c1-200 | sed "s/^/G-$b /"
+  nm -n $b.bin | grep -a -B3 -A3 'sc_dfa_rzmjos\| main$' | sed "s/^/NM-$b /"
+  readelf -h $b.bin | grep -a 'Entry\|Type' | sed "s/^/ELF-$b /"
+  readelf -x .init_array $b.bin | head -8 | sed "s/^/INIT-$b /"
+done
