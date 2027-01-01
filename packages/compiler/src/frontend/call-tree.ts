@@ -413,6 +413,8 @@ const ROWS: readonly string[] = [
 ];
 
 const WALK_LIMIT = 12_000_000;
+/** Lab counters: distinct facts, queued items, and which of them repeat a fact held. */
+const COUNT = { facts: 0, queued: 0, adds: 0, heldAtQueue: 0, heldAtRun: 0, ran: 0 };
 
 class Flow {
   readonly has = new Set<Ob>();
@@ -544,7 +546,10 @@ class Walk {
     while (this.queue.length > 0 && this.steps < WALK_LIMIT) {
       const now = this.queue;
       this.queue = [];
-      for (const task of now) task();
+      for (const task of now) {
+        task();
+        if (++COUNT.ran % 1_000_000 === 0) this.count();
+      }
       this.steps += now.length;
       if (process.env["SCRIPTC_CALLTREE_TRACE"] !== undefined && this.steps > this.traced + 1_000_000) {
         this.traced = this.steps;
@@ -557,7 +562,35 @@ class Walk {
         process.stderr.write(`walk big ${big.length}: ${big.slice(0, 8).map(([n, name]) => `${n} ${name}`).join(", ")}\n`);
       }
     }
+    this.count();
+    this.top();
     if (this.queue.length > 0) this.broken = `not settled after ${this.steps} steps`;
+  }
+
+  private readonly live: Flow[] = [];
+  private readonly labels = new WeakMap<Flow, string>();
+
+  private count(): void {
+    process.stderr.write(`walk count steps ${COUNT.ran} distinct ${COUNT.facts} queued ${COUNT.queued} adds ${COUNT.adds} held_at_queue ${COUNT.heldAtQueue} held_at_run ${COUNT.heldAtRun} waiting ${COUNT.queued - COUNT.ran}\n`);
+  }
+
+  private top(): void {
+    const names = new Map<Flow, string>();
+    for (const o of this.objects) {
+      for (const [n, f] of o.slots) names.set(f, `slot ${o.name}.${n}`);
+      if (o.star !== null) names.set(o.star, `unknown-key writes of ${o.name}`);
+      if (o.any !== null) names.set(o.any, `every slot of ${o.name}`);
+    }
+    for (const fr of this.every) {
+      const at = fr.fn === null ? 0 : this.at(fr.fn);
+      for (const [n, f] of fr.vars) names.set(f, `var ${n}@${at}`);
+      for (const [n, f] of [["this", fr.self], ["return", fr.ret]] as const) names.set(f, `${n}@${at}`);
+    }
+    for (const [why, f] of this.sinks) names.set(f, `sink ${why.slice(0, 120)}`);
+    const seen = new Set<Flow>(this.live);
+    for (const f of [...seen].sort((a, b) => b.has.size - a.has.size).slice(0, 10)) {
+      process.stderr.write(`walk node ${f.has.size} out ${f.to.size} watchers ${f.on.length} ${names.get(f) ?? this.labels.get(f) ?? "temporary"}\n`);
+    }
   }
 
   private row(name: string): boolean {
@@ -575,16 +608,34 @@ class Walk {
   }
 
   private add(into: Flow, o: Ob): void {
-    if (into.has.has(o)) return;
+    if (into.has.has(o)) {
+      COUNT.heldAtRun++;
+      return;
+    }
     into.has.add(o);
-    for (const next of into.to) this.queue.push(() => this.add(next, o));
-    for (const f of into.on) this.queue.push(() => f(o));
+    COUNT.facts++;
+    this.live.push(into);
+    for (const next of into.to) {
+      COUNT.queued++;
+      COUNT.adds++;
+      if (next.has.has(o)) COUNT.heldAtQueue++;
+      this.queue.push(() => this.add(next, o));
+    }
+    for (const f of into.on) {
+      COUNT.queued++;
+      this.queue.push(() => f(o));
+    }
   }
 
   private edge(from: Flow, to: Flow): void {
     if (from === to || from.to.has(to)) return;
     from.to.add(to);
-    for (const o of from.has) this.queue.push(() => this.add(to, o));
+    for (const o of from.has) {
+      COUNT.queued++;
+      COUNT.adds++;
+      if (to.has.has(o)) COUNT.heldAtQueue++;
+      this.queue.push(() => this.add(to, o));
+    }
   }
 
   private watch(flow: Flow, f: (o: Ob) => void): void {
@@ -595,7 +646,10 @@ class Walk {
       f(o);
     };
     flow.on.push(once);
-    for (const o of flow.has) this.queue.push(() => once(o));
+    for (const o of flow.has) {
+      COUNT.queued++;
+      this.queue.push(() => once(o));
+    }
   }
 
   private one(o: Ob): Flow {
@@ -910,6 +964,12 @@ class Walk {
   }
 
   private value(e: ts.Expression, frame: Frame): Flow {
+    const flow = this.evaluate(e, frame);
+    if (!this.labels.has(flow)) this.labels.set(flow, `${ts.isCallExpression(e) ? "result of call" : "expression"}@${this.at(e)}`);
+    return flow;
+  }
+
+  private evaluate(e: ts.Expression, frame: Frame): Flow {
     const x = strip(e);
     if (ts.isIdentifier(x)) {
       if (x.text === "arguments") {
