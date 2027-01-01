@@ -322,36 +322,18 @@ jobs:
           b=$(realpath ../kept/base/zapo-rest-mysql-c.bin); c=$(realpath ../kept/cand/zapo-rest-mysql-c.bin); b2=$(realpath ../kept/base/base2.bin)
           chmod +x "$b" "$b2" "$c"; sha256sum "$b" "$b2" "$c"
           export RR_SLOW=60
-          $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$BENCH_WORK/result" --reps 1 --ir "base:$b" "base2:$b2" "cand:$c"
-          cp "$BENCH_WORK/result/results.json" first.json; $BENCH_NODE "$BENCH_DIR/harness/report.mjs" "$BENCH_WORK/result" --top 100000 > report.txt
-          $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$BENCH_WORK/result2" --reps 1 --ir "base:$b" "base2:$b2" "cand:$c"
-          $BENCH_NODE "$BENCH_DIR/harness/report.mjs" "$BENCH_WORK/result2" --top 100000 > report2.txt
-          grep -E "^-- callgrind" report2.txt | sed "s/^/SECOND /"
-          awk '/^-- callgrind/{arm=$3} /\| scr_collect_cycles/{print "COLL2 " arm " " $0}' report2.txt
-          for f in report.txt report2.txt; do awk '/^-- callgrind delta/{p=1} p' $f | sed -n '1,45p' | sed "s/^/DELTA $f /"; done
-          cat > only.py <<'PY'
-          import sys
-          def fns(f):
-              d, arm = {}, None
-              for l in open(f):
-                  if l.startswith('-- callgrind delta'): arm = None
-                  elif l.startswith('-- callgrind '): arm = l.split()[2].rstrip(':')
-                  else:
-                      c = [x.strip() for x in l.split('|')]
-                      if arm and len(c) == 5 and c[0].isdigit(): d.setdefault(arm, {})[c[4]] = (int(c[1]), int(c[3]))
-              return d
-          for f in sys.argv[1:]:
-              d = fns(f)
-              for x, y in (('base', 'cand'), ('cand', 'base'), ('base', 'base2')):
-                  o = sorted(((d[y][k][0], d[y][k][1], k) for k in d[y] if k not in d[x]), reverse=True)
-                  print('ONLY', f, y, 'not', x, 'functions', len(o), 'Ir', sum(v[0] for v in o))
-                  for v in o[:15]: print('ONLY  ', v[0], v[1], v[2][:160])
-          PY
-          python3 only.py report.txt report2.txt
+          for o in "cand base base2" "base2 cand base" "cand base2 base" "base cand base2"; do
+            set --; for x in $o; do case $x in base) set -- "$@" "base:$b";; base2) set -- "$@" "base2:$b2";; cand) set -- "$@" "cand:$c";; esac; done
+            d=$BENCH_WORK/r-${o// /-}; $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$d" --reps 1 --ir "$@" > /dev/null 2> err.txt
+            $BENCH_NODE "$BENCH_DIR/harness/report.mjs" "$d" --top 100000 > rep.txt
+            for x in base base2 cand; do cs=$(awk -v a="-- callgrind $x:" 'index($0,a)==1{p=1;next} /^-- callgrind/{p=0} p && /CloseStatement_toPacket_x25_raw/{split($0,f,"|"); print f[4]+0}' rep.txt | head -1)
+              echo "ORDER [$o] $x $(grep "^callgrind $x:" err.txt) closes=${cs:-0}"; done
+          done
           grep -E "^-- callgrind" report.txt
           awk '/^-- callgrind/{arm=$3} /scr_cyc|scr_collect|_trace|_visit|scr_roots|mark_gray|scan_black|collect_white/{print "COLL " arm " " $0}' report.txt > coll.txt; sed -n '1,300p' coll.txt
 
   passes:
+    if: ${{ false }}
     name: redis passes
     needs: [plan]
     runs-on: ubuntu-24.04
