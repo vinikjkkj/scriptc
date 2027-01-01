@@ -877,147 +877,6 @@ function exported(run: Startup, path: readonly string[]): Obj[] {
   return [...out];
 }
 
-/** Why code outside the file could name `target`, or null when it cannot: it
- * is not reachable from the exports by data properties, and every expression in
- * the file that evaluates to it, or to an object or function that leads to it,
- * is only used to reach a member, to test, or to fill a local binding or
- * another such object. */
-function nameable(run: Startup, sf: ts.SourceFile, target: Obj): string | null {
-  const holders = new Set<Obj>([target]);
-  const all = new Set<Obj>();
-  const collect = (v: V): void => {
-    if (!(v instanceof Obj) || all.has(v)) return;
-    all.add(v);
-    for (const [name, p] of v.props) if (name !== "prototype" && name !== "constructor") collect(p);
-  };
-  for (const f of run.closures) {
-    collect(f);
-    for (let s = f.scope; s !== null; s = s.parent) for (const v of s.vars.values()) collect(v);
-  }
-  collect(run.exports);
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const o of all) {
-      if (holders.has(o)) continue;
-      for (const [name, p] of o.props) {
-        if (name !== "prototype" && name !== "constructor" && p instanceof Obj && holders.has(p)) {
-          holders.add(o);
-          grew = true;
-          break;
-        }
-      }
-    }
-  }
-  if (holders.has(run.exports)) return "reachable from the exports";
-  // A function that returns a holder (a lazy module) names it too.
-  const namers = new Set<Obj>();
-  let why: string | null = null;
-  const fail = (reason: string, n: ts.Node): void => {
-    why ??= `${reason} (at ${n.getStart(sf)})`;
-  };
-  interface At {
-    readonly f: Obj;
-    readonly scope: Scope;
-  }
-  const walk = (f: At, n: ts.Node, shadowed: ReadonlySet<string>): void => {
-    if (why !== null) return;
-    if (n !== f.f.fn && isFnNode(n)) {
-      const inner = new Set(shadowed);
-      for (const p of paramNames(n)) inner.add(p);
-      if (n.body !== undefined) hoisted(n.body, (v) => inner.add(v), () => {});
-      ts.forEachChild(n, (c) => walk(f, c, inner));
-      return;
-    }
-    // The name a declaration introduces is not a use of what it will hold.
-    if (n.kind === ts.SyntaxKind.Parameter || ts.isVariableDeclaration(n)) {
-      const init = (n as ts.VariableDeclaration).initializer;
-      if (init !== undefined) walk(f, init, shadowed);
-      return;
-    }
-    if (n.kind === ts.SyntaxKind.PropertyAssignment) {
-      walk(f, (n as ts.PropertyAssignment).initializer, shadowed);
-      return;
-    }
-    if (ts.isIdentifier(n) || ts.isPropertyAccessExpression(n)) {
-      const v = run.pure(n as ts.Expression, f.scope, shadowed);
-      if (v instanceof Obj && (holders.has(v) || namers.has(v))) use(f, n);
-    }
-    if (ts.isPropertyAccessExpression(n)) return walk(f, n.expression, shadowed);
-    ts.forEachChild(n, (c) => walk(f, c, shadowed));
-  };
-  const use = (f: At, n: ts.Node): void => {
-    let x: ts.Node = n;
-    let p: ts.Node = x.parent;
-    while (ts.isParenthesizedExpression(p)) (x = p), (p = p.parent);
-    if (ts.isPropertyAccessExpression(p) || ts.isVariableDeclaration(p)) return;
-    // A function's own name is a declaration; an arrow's body expression is a return.
-    if (ts.isArrowFunction(p) && p.body === x) return fail("returned by an arrow", n);
-    if (isFnNode(p)) return;
-    if (ts.isIfStatement(p) || ts.isPrefixUnaryExpression(p)) return;
-    if (ts.isCallExpression(p)) {
-      // A followed call binds the value to a parameter, read with that activation.
-      if (p.expression !== x && !run.followed.has(p)) return fail("passed to an unfollowed call", n);
-      return; // calling a namer: its result is judged where it is an identifier or path
-    }
-    if (ts.isNewExpression(p)) return p.expression === x ? undefined : fail("passed to a constructor", n);
-    if (ts.isBinaryExpression(p)) {
-      const op = p.operatorToken.kind;
-      if (op === ts.SyntaxKind.InstanceOfKeyword) return;
-      if (ASSIGN(op)) {
-        if (p.left === x) return;
-        const left = strip(p.left);
-        if (ts.isIdentifier(left)) return;
-        if (ts.isPropertyAccessExpression(left)) {
-          const into = run.pure(left.expression, f.scope, new Set());
-          if (into instanceof Obj && holders.has(into)) return;
-          if (left.name.text === "exports" || left.name.text === "constructor") return;
-        }
-        return fail("stored where it is not followed", n);
-      }
-      if (op === ts.SyntaxKind.CommaToken) return p.left === x ? undefined : use(f, p);
-      // The value travels on as the result of the whole expression.
-      const carries = op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.AmpersandAmpersandToken || op === ts.SyntaxKind.QuestionQuestionToken;
-      return carries ? use(f, p) : undefined;
-    }
-    if (ts.isReturnStatement(p)) {
-      namers.add(f.f);
-      return;
-    }
-    if (ts.isExpressionStatement(p)) return;
-    if (ts.isConditionalExpression(p)) return p.condition === x ? undefined : use(f, p);
-    fail(`used by ${ts.SyntaxKind[p.kind]}`, n);
-  };
-  for (let round = 0; round < 4; round++) {
-    const before = namers.size;
-    const ran = new Set<Obj>();
-    for (const a of run.activations) {
-      ran.add(a.f);
-      walk(a, a.f.fn!, new Set());
-    }
-    // A closure never run at start-up: its own names are unknown.
-    for (const f of run.closures) if (!ran.has(f) && f.fn !== null && f.scope !== null) walk({ f, scope: f.scope }, f.fn, new Set(localNames(f.fn)));
-    if (why !== null || namers.size === before) break;
-  }
-  if (why !== null) return why;
-  // A function that hands the constructor out, reachable by any property.
-  const seen = new Set<Obj>();
-  const leak = (v: V): boolean => {
-    if (!(v instanceof Obj) || seen.has(v)) return false;
-    seen.add(v);
-    if (namers.has(v) || holders.has(v)) return true;
-    for (const p of v.props.values()) if (leak(p)) return true;
-    return false;
-  };
-  return leak(run.exports) ? "reachable from the exports through a function or a prototype" : null;
-}
-
-function localNames(n: ts.Node): string[] {
-  if (!isFnNode(n) || n.body === undefined) return [];
-  const out = paramNames(n);
-  hoisted(n.body, (v) => out.push(v), () => {});
-  return out;
-}
-
 export function reportCallTrees(files: readonly ts.SourceFile[], write: (line: string) => void): void {
   const t0 = performance.now();
   const runs: { sf: ts.SourceFile; run: Startup }[] = [];
@@ -1029,7 +888,6 @@ export function reportCallTrees(files: readonly ts.SourceFile[], write: (line: s
   }
   const t1 = performance.now();
   const seen = new Set<Obj>();
-  const named = new Map<Obj, string | null>();
   let accepted = 0;
   let refused = 0;
   for (const from of files) {
@@ -1055,11 +913,8 @@ export function reportCallTrees(files: readonly ts.SourceFile[], write: (line: s
               accepted++;
               write(`${head} ACCEPTED`);
               for (const l of lines) write(l);
-              if (idiom.kind === "default") {
-                let why = named.get(idiom.ctor);
-                if (why === undefined) named.set(idiom.ctor, (why = nameable(run, sf, idiom.ctor)));
-                write(`CALLTREE   writer constructor ${why === null ? "private" : `NAMEABLE: ${why}`}`);
-              }
+              // Whether code outside the file can name the writer: no proof of it exists here.
+              if (idiom.kind === "default") write("CALLTREE   writer constructor: not decided");
             } catch (e) {
               if (!(e instanceof Refusal)) throw e;
               refused++;
