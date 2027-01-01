@@ -96,6 +96,10 @@ class Startup {
   readonly ctors = new Set<Obj>();
   /** Every closure made while the file started. */
   readonly closures: Obj[] = [];
+  /** Every run of a closure, with the scope its parameters were bound in. */
+  readonly activations: { f: Obj; scope: Scope }[] = [];
+  /** Call sites that reached a closure of the file (or a builtin that keeps nothing). */
+  readonly followed = new Set<ts.Node>();
   readonly objectProto = new Obj(null);
   private readonly globalScope: Scope;
   readonly exports: Obj;
@@ -188,6 +192,7 @@ class Startup {
     this.active.set(f, depth + 1);
     const scope: Scope = { vars: new Map(), parent: f.scope, self };
     paramNames(node).forEach((p, i) => scope.vars.set(p, args[i]));
+    this.activations.push({ f, scope });
     let result: V = undefined;
     if (ts.isBlock(node.body)) {
       this.declare(node.body, scope);
@@ -291,6 +296,7 @@ class Startup {
         const k = this.key(callee, scope);
         f = k === null ? UNK : this.member(self, k);
       } else f = this.expression(callee, scope);
+      if (f instanceof Obj && (f.fn !== null || f.builtin !== null)) this.followed.add(x);
       return this.call(f, self, x.arguments.map((a) => this.expression(a, scope)));
     }
     if (ts.isNewExpression(x)) {
@@ -404,6 +410,8 @@ class Tree {
   private readonly pinned = new Set<string>();
   private readonly demoted = new Map<Obj, string>();
   private changed = false;
+  /** Escapes are judged in one pass after the types have stopped growing. */
+  private judging = false;
   /** The values that survive a round; only their growth is a change. */
   private readonly kept = new WeakSet<Val>();
 
@@ -445,6 +453,7 @@ class Tree {
    * handed in (the root record) refuses the tree; one the tree made itself
    * merely stays an ordinary object. */
   private escape(v: Val, reason: string, node: ts.Node): void {
+    if (!this.judging) return;
     for (const r of v.recs) {
       if (this.rootRecs.has(r)) throw new Refusal(reason, node);
       if (!this.demoted.has(r)) this.demoted.set(r, reason);
@@ -463,6 +472,8 @@ class Tree {
       if (!this.changed) break;
       if (round === 49) throw new Refusal("no fixed point", this.root.fn!);
     }
+    this.judging = true;
+    for (const u of this.units.values()) this.body(u);
     if (!this.rootMayReturn) this.escape(entry.ret, "returned from the root", this.root.fn!);
     return this.describe();
   }
@@ -786,7 +797,15 @@ interface Idiom {
 }
 
 /** `x instanceof C || (x = C.create(x))`, or `p || (p = ... C.create() ...)`, in the leading statement. */
+const idioms = new WeakMap<Obj, Idiom | null>();
+
 function idiomOf(run: Startup, fn: Obj): Idiom | null {
+  let known = idioms.get(fn);
+  if (known === undefined) idioms.set(fn, (known = findIdiom(run, fn)));
+  return known;
+}
+
+function findIdiom(run: Startup, fn: Obj): Idiom | null {
   const node = fn.fn;
   if (node === null || !isFnNode(node) || node.body === undefined || !ts.isBlock(node.body)) return null;
   const names = paramNames(node);
@@ -892,9 +911,13 @@ function nameable(run: Startup, sf: ts.SourceFile, target: Obj): string | null {
   const fail = (reason: string, n: ts.Node): void => {
     why ??= `${reason} (at ${n.getStart(sf)})`;
   };
-  const walk = (f: Obj, n: ts.Node, shadowed: ReadonlySet<string>): void => {
+  interface At {
+    readonly f: Obj;
+    readonly scope: Scope;
+  }
+  const walk = (f: At, n: ts.Node, shadowed: ReadonlySet<string>): void => {
     if (why !== null) return;
-    if (n !== f.fn && isFnNode(n)) {
+    if (n !== f.f.fn && isFnNode(n)) {
       const inner = new Set(shadowed);
       for (const p of paramNames(n)) inner.add(p);
       if (n.body !== undefined) hoisted(n.body, (v) => inner.add(v), () => {});
@@ -902,20 +925,21 @@ function nameable(run: Startup, sf: ts.SourceFile, target: Obj): string | null {
       return;
     }
     if (ts.isIdentifier(n) || ts.isPropertyAccessExpression(n)) {
-      const v = run.pure(n as ts.Expression, f.scope!, shadowed);
+      const v = run.pure(n as ts.Expression, f.scope, shadowed);
       if (v instanceof Obj && (holders.has(v) || namers.has(v))) use(f, n);
     }
     if (ts.isPropertyAccessExpression(n)) return walk(f, n.expression, shadowed);
     ts.forEachChild(n, (c) => walk(f, c, shadowed));
   };
-  const use = (f: Obj, n: ts.Node): void => {
+  const use = (f: At, n: ts.Node): void => {
     let x: ts.Node = n;
     let p: ts.Node = x.parent;
     while (ts.isParenthesizedExpression(p)) (x = p), (p = p.parent);
     if (ts.isPropertyAccessExpression(p) || ts.isVariableDeclaration(p) || isFnNode(p)) return;
     if (ts.isIfStatement(p) || ts.isPrefixUnaryExpression(p)) return;
     if (ts.isCallExpression(p)) {
-      if (p.expression !== x) return fail("passed to a call", n);
+      // A followed call binds the value to a parameter, read with that activation.
+      if (p.expression !== x && !run.followed.has(p)) return fail("passed to an unfollowed call", n);
       return; // calling a namer: its result is judged where it is an identifier or path
     }
     if (ts.isNewExpression(p)) return p.expression === x ? undefined : fail("passed to a constructor", n);
@@ -927,7 +951,7 @@ function nameable(run: Startup, sf: ts.SourceFile, target: Obj): string | null {
         const left = strip(p.left);
         if (ts.isIdentifier(left)) return;
         if (ts.isPropertyAccessExpression(left)) {
-          const into = run.pure(left.expression, f.scope!, new Set());
+          const into = run.pure(left.expression, f.scope, new Set());
           if (into instanceof Obj && holders.has(into)) return;
           if (left.name.text === "exports" || left.name.text === "constructor") return;
         }
@@ -937,7 +961,7 @@ function nameable(run: Startup, sf: ts.SourceFile, target: Obj): string | null {
       return;
     }
     if (ts.isReturnStatement(p)) {
-      namers.add(f);
+      namers.add(f.f);
       return;
     }
     if (ts.isExpressionStatement(p) || ts.isConditionalExpression(p)) return;
@@ -945,7 +969,13 @@ function nameable(run: Startup, sf: ts.SourceFile, target: Obj): string | null {
   };
   for (let round = 0; round < 4; round++) {
     const before = namers.size;
-    for (const f of run.closures) if (f.fn !== null && f.scope !== null) walk(f, f.fn, new Set(localNames(f.fn)));
+    const ran = new Set<Obj>();
+    for (const a of run.activations) {
+      ran.add(a.f);
+      walk(a, a.f.fn!, new Set());
+    }
+    // A closure never run at start-up: its own names are unknown.
+    for (const f of run.closures) if (!ran.has(f) && f.fn !== null && f.scope !== null) walk({ f, scope: f.scope }, f.fn, new Set(localNames(f.fn)));
     if (why !== null || namers.size === before) break;
   }
   return why;
@@ -969,6 +999,7 @@ export function reportCallTrees(files: readonly ts.SourceFile[], write: (line: s
   }
   const t1 = performance.now();
   const seen = new Set<Obj>();
+  const named = new Map<Obj, string | null>();
   let accepted = 0;
   let refused = 0;
   for (const from of files) {
@@ -995,7 +1026,8 @@ export function reportCallTrees(files: readonly ts.SourceFile[], write: (line: s
               write(`${head} ACCEPTED`);
               for (const l of lines) write(l);
               if (idiom.kind === "default") {
-                const why = nameable(run, sf, idiom.ctor);
+                let why = named.get(idiom.ctor);
+                if (why === undefined) named.set(idiom.ctor, (why = nameable(run, sf, idiom.ctor)));
                 write(`CALLTREE   writer constructor ${why === null ? "private" : `NAMEABLE: ${why}`}`);
               }
             } catch (e) {
