@@ -23410,6 +23410,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28851-map-and-find-over-an-array-its-callback-shortens.ts": {
+   "order": [
+    "<repo>/tests/corpus/28851-map-and-find-over-an-array-its-callback-shortens.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2891-regex-into-the-checked-dynamic-tree.ts": {
    "order": [
     "<repo>/tests/corpus/2891-regex-into-the-checked-dynamic-tree.ts"
