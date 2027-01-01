@@ -408,6 +408,8 @@ class Tree {
   private readonly fields = new Map<Obj, Map<string, Val>>();
   private readonly rootRecs = new Set<Obj>();
   private readonly pinned = new Set<string>();
+  /** Names read from values that are neither records nor the file's own (messages). */
+  private readonly reads = new Set<string>();
   private readonly demoted = new Map<Obj, string>();
   private changed = false;
   /** Escapes are judged in one pass after the types have stopped growing. */
@@ -530,8 +532,8 @@ class Tree {
       types++;
       names += map.size;
     }
-    const total = methods + absences + names * 2;
-    return `guard lookups ${total}: pins ${methods} absences ${absences} message names ${names} on ${types} types x 2`;
+    const total = methods + absences + (names + this.reads.size) * 2;
+    return `guard lookups ${total}: pins ${methods} absences ${absences} message names written ${names} on ${types} types, read ${this.reads.size}, each x 2`;
   }
 
   private field(ctor: Obj, name: string): Val {
@@ -717,6 +719,8 @@ class Tree {
       if (target.recs.size === 0) {
         const f = this.run.pure(x, c.u.fn.scope!, c.locals);
         if (f instanceof Obj && f.fn !== null) out.fns.add(f);
+        const base = strip(x.expression);
+        if (this.judging && ts.isIdentifier(base) && c.locals.has(base.text)) this.reads.add(`${c.u.fn.fn!.getStart(this.sf)}.${x.name.text}`);
       }
       return out;
     }
@@ -922,6 +926,16 @@ function nameable(run: Startup, sf: ts.SourceFile, target: Obj): string | null {
       for (const p of paramNames(n)) inner.add(p);
       if (n.body !== undefined) hoisted(n.body, (v) => inner.add(v), () => {});
       ts.forEachChild(n, (c) => walk(f, c, inner));
+      return;
+    }
+    // The name a declaration introduces is not a use of what it will hold.
+    if (n.kind === ts.SyntaxKind.Parameter || ts.isVariableDeclaration(n)) {
+      const init = (n as ts.VariableDeclaration).initializer;
+      if (init !== undefined) walk(f, init, shadowed);
+      return;
+    }
+    if (n.kind === ts.SyntaxKind.PropertyAssignment) {
+      walk(f, (n as ts.PropertyAssignment).initializer, shadowed);
       return;
     }
     if (ts.isIdentifier(n) || ts.isPropertyAccessExpression(n)) {
