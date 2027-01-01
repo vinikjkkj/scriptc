@@ -204,7 +204,7 @@ async function build(backend: "c" | "llvm", env: Record<string, string>): Promis
   Object.assign(process.env, set);
   try {
     const r = await compile(entry, { outPath: binary, outDir: dir, backend });
-    if (!r.ok) throw new Error(r.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
+    if (!r.ok) throw new Error(r.diagnostics.map((d) => `${d.code}: ${d.message} ${JSON.stringify(d, (k, v) => (k === "sourceFile" || (typeof v === "string" && v.length > 200) ? undefined : v))}`).join("\n"));
   } finally {
     spy.mockRestore();
     for (const k of Object.keys(set)) delete process.env[k];
