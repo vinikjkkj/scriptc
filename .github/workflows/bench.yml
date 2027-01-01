@@ -450,7 +450,7 @@ jobs:
         with:
           name: split-${{ matrix.program }}-cand-bin
           path: bench-work/out/cand
-          run-id: 53049906862
+          run-id: 53062231553
           github-token: ${{ github.token }}
       - name: Marginal pairs
         working-directory: benchsrc
@@ -463,7 +463,7 @@ jobs:
           MARG_PAIRS: ${{ needs.plan.outputs.pairs }}
         run: |
           set -o pipefail
-          bash tests/bench/harness/split.sh marg "${{ matrix.program }}"
+          bash tests/bench/harness/split.sh ctl "${{ matrix.program }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

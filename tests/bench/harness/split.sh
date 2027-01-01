@@ -7,7 +7,7 @@
 set -eu
 . "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 step=${1:?step}; shift
-if [ "$step" != marg ] && [ "$step" != ledger ]; then side=${1:?side}; shift; fi
+if [ "$step" != marg ] && [ "$step" != ledger ] && [ "$step" != ctl ]; then side=${1:?side}; shift; fi
 if [ "$step" = extra ]; then kind=${1:?kind}; shift; fi
 program=${1:?program}; store=${program#messaging-}
 [ "$program" != rest ] || { echo "split runs are for the messaging programs"; exit 2; }
@@ -49,6 +49,13 @@ case "$step" in
     bx=$BENCH_WORK/out/cand/$bin; chmod +x "$bx"; w=$BENCH_WORK/out/arms; mkdir -p "$w"
     for a in base:64 base2:64 p32:32 p16:16; do printf '#!/bin/sh\nSCR_CYCLE_IDLE_PACE=%s exec "%s" "$@"\n' "${a#*:}" "$bx" > "$w/${a%%:*}"; chmod +x "$w/${a%%:*}"; arms+=("${a%%:*}:$w/${a%%:*}"); done
     $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" "${sizes//+/,}" "$MARG_PAIRS" "$store" "${arms[@]}" | tee -a "$BENCH_WORK/marg-$MARG_JOB.txt" ;;
+  ctl)
+    c=$BENCH_WORK/out/cand; x=$c/messaging-labctl.bin; chmod +x "$x"; d=$TREE/packages/fake-server/bench-messaging-$store
+    cp "$BENCH_DIR"/harness/labctl/labctl.ts "$d/"
+    (cd "$TREE" && $BENCH_NODE --import tsx "packages/fake-server/bench-messaging-$store/labctl.ts" > "$ART/ctl-node.txt" 2>&1) || echo "CTL node failed"
+    for a in base loop all; do p=$a; [ $a = base ] && p=; (cd "$TREE" && LAB_PIECES=$p LAB_STATS=1 "$x" > "$ART/ctl-$a.txt" 2> "$ART/ctl-$a.err") || echo "CTL $a exit=$?"
+      echo "CTL $a same_as_node=$(cmp -s "$ART/ctl-node.txt" "$ART/ctl-$a.txt" && echo yes || echo no) lines=$(wc -l < "$ART/ctl-$a.txt") $(grep LABSTAT "$ART/ctl-$a.err")"; done
+    sed 's/^/CTL node-out /' "$ART/ctl-node.txt"; diff "$ART/ctl-node.txt" "$ART/ctl-all.txt" | sed 's/^/CTL diff /' ;;
   ledger)
     store=${program#messaging-}; x=$BENCH_WORK/out/cand/$bin; chmod +x "$x"
     mkdir -p "$BENCH_WORK/kept"; tar -C "$BENCH_WORK/kept" -xzf "$BENCH_WORK/c/c-cand.tar.gz"
