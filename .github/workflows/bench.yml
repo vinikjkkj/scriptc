@@ -615,7 +615,7 @@ jobs:
           retention-days: 14
 
   mem:
-    name: mem ${{ matrix.store }} ${{ matrix.load }}
+    name: mem ${{ matrix.store }} ${{ matrix.load }} ${{ matrix.shard }}
     needs: [plan]
     if: ${{ inputs.split != '' }}
     runs-on: ubuntu-24.04
@@ -626,8 +626,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        store: [redis, memory]
-        load: [default, fifty]
+        store: [redis]
+        load: [fifty]
+        shard: [1, 2, 3, 4, 5]
     services:
       redis:
         image: redis:8
@@ -713,4 +714,4 @@ jobs:
           if [ "$LOAD" = default ]; then x=$(find ../kept -type f -name "*.bin" | grep -i base | head -1); else x=$(find ../kept -type f -name "*.bin" | grep -vi base | head -1); fi
           [ -n "$x" ] || { echo "no binary"; exit 1; }
           x=$(realpath "$x"); chmod +x "$x"; echo "BIN $LOAD $x $(sha256sum "$x" | cut -c1-16)"
-          $BENCH_NODE "$BENCH_DIR/harness/mem.mjs" "$STORE" "$LOAD" 9 "$x" | tee mem.txt
+          $BENCH_NODE "$BENCH_DIR/harness/mem.mjs" "$STORE" "$LOAD" 5 "$x" | tee mem.txt
