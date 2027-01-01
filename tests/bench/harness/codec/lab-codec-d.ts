@@ -3,7 +3,8 @@
 import { proto } from '@proto'
 const ARM = 'd'
 const REPLACE = process.env.LABCODEC_REPLACE === '1'
-const LEAVE = new Error('lab: leave')
+class Leave {}
+const LEAVE = new Leave()
 let nLeft = 0
 const CHECK = process.env.LABCODEC_CHECK === '1'
 const PLANT = process.env.LABCODEC_PLANT === '1'
@@ -589,7 +590,7 @@ export function labInstall(): void {
     try {
       out = read(b as Uint8Array)
     } catch (e: any) {
-      if (e !== LEAVE) throw e
+      if (!(e instanceof Leave)) throw e
       nLeft += 1
       note()
       return origDecode(b)
