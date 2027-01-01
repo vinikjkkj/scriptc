@@ -12,6 +12,7 @@
  * - Lexical scoping is resolved here: locals get function-unique ids
  *   ("x.0", "x.1" for shadowing); the IR is scope-flat.
  */
+import { reportCallTrees } from "../call-tree.js";
 import { agentPortPaths } from "../node-agent-port.js";
 import { lowerErasedMapArg } from "./lower-erasedmap.js";
 import { renameLiftedFunctions } from "./stable-names.js";
@@ -979,6 +980,7 @@ export function lowerToIr(
   OWN_SHADOW_ROOTS.clear(); // the families of THIS program: the discovery pass fills it, the emit pass reads it
   clearClassFedInterfaces(); // the interfaces class instances flow into: discovery fills it, every later pass maps them to the boxed object
   computeJsDocParamPlans(program, program.getTypeChecker()); // the JSDoc scalar claims the whole program proves, before any type is mapped
+  if (process.env["SCRIPTC_CALLTREE"] === "report") reportCallTrees(moduleOrder, (line) => process.stderr.write(`${line}\n`));
   let validation: Lowerer | null = new Lowerer(program, entry, moduleOrder, dynamic, {
     targetPlatform,
     ffiImports,
