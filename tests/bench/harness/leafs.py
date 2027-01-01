@@ -16,11 +16,12 @@ def samples(f):
             p = l.split(None, 1)
             if len(p) < 2 or cur is None: continue
             m = re.match(r'(.*) \((.*)\)\s*$', p[1])
-            if m: cur.append((re.sub(r'\+0x[0-9a-f]+$', '', m.group(1)), 'kernel' in m.group(2)))
+            if m: cur.append((re.sub(r'\+0x[0-9a-f]+$', '', m.group(1)), 'kernel' in m.group(2), os.path.basename(m.group(2))))
     if cur: yield cur
 GC = re.compile(r'scr_collect_cycles|scr_cycle_collect|scr_cyc_pr_|scr_scan_black|_visit_fn|_trace$|^sc_rtrace_|^sc_trace_|scr_mark_gray|scr_cyc_mg_')
 if pdir != '-':
     tot = {k: [C.Counter() for _ in range(3)] for k in NAMES}
+    under = C.defaultdict(C.Counter)
     for sign, n in ((-1, n1), (1, n2)):
         files = sorted(glob.glob(f'{pdir}/perf-cand-{n}-*.script.gz'))
         for f in files:
@@ -36,6 +37,14 @@ if pdir != '-':
                 tot[k][0][names[0]] += w
                 tot[k][1][names[i - 1] if i else '(own code)'] += w
                 tot[k][2][names[i]] += w
+                below = names[i - 1] if i else ''
+                if below in ('scr_dyn_invoke', 'scr_dyn_instance_of'):
+                    chain = '<'.join(names[j] + ('(' + s[j][2] + ')' if names[j] == '[unknown]' else '') for j in range(min(i, 6)))
+                    under[below][chain] += w
+    for b, c in under.items():
+        print(f'UNDER {b} total={sum(c.values()):.1f}')
+        for chain, v in c.most_common(18):
+            print(f'CHAIN {b} {v:.1f} {chain}')
     for k in NAMES:
         leaf, callee, fn = tot[k]
         print(f'FN {k} total={sum(leaf.values()):.1f} symbols: ' + ', '.join(f'{a}={v:.1f}' for a, v in fn.most_common(6)))
