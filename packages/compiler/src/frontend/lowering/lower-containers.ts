@@ -2321,24 +2321,30 @@ function lowerOptionalDefaultArg(
           type: resultT,
           loc,
         };
+    const call = (x: IrExpr): IrExpr => predToBool({
+      kind: "callValue",
+      callee: ref("f.0", fnT),
+      args: [x, ref("i.0", F64), ref("a.0", arrT)].slice(0, arity),
+      type: fnRet,
+      loc,
+    });
     const body: IrStmt[] = [
       readLenStmt(arrT, loc),
-      (last ? reverseCountedForLoop : countedForLoop)(loc, [
-        { kind: "varDecl", localId: "v.0", init: getElemExpr(arrT, elem, loc), loc },
-        {
-          kind: "if",
-          cond: predToBool({
-            kind: "callValue",
-            callee: ref("f.0", fnT),
-            args: [v, ref("i.0", F64), ref("a.0", arrT)].slice(0, arity),
-            type: fnRet,
+      (last ? reverseCountedForLoop : countedForLoop)(loc, goneAwareBody(
+        L, arrT, elem, loc,
+        (read) => [
+          { kind: "varDecl", localId: "v.0", init: read, loc },
+          {
+            kind: "if",
+            cond: call(v),
+            then: [{ kind: "return", value: found, loc }],
+            else_: null,
             loc,
-          }),
-          then: [{ kind: "return", value: found, loc }],
-          else_: null,
-          loc,
-        },
-      ]),
+          },
+        ],
+        // Node reads the gone element as undefined, so a match answers undefined.
+        (gone) => [{ kind: "if", cond: call(gone), then: [{ kind: "return", value: miss, loc }], else_: null, loc }],
+      )),
       { kind: "return", value: miss, loc },
     ];
     L.liftedFns.push({
@@ -2376,23 +2382,24 @@ function lowerOptionalDefaultArg(
     const arrT = arrayOf(elem);
     const fnT = funcOf([elem, F64, arrT].slice(0, arity), fnRet);
     const ref = (localId: string, type: IrType): IrExpr => ({ kind: "varRef", localId, type, loc });
+    const test = (x: IrExpr): IrStmt[] => [
+      {
+        kind: "if",
+        cond: predToBool({
+          kind: "callValue",
+          callee: ref("f.0", fnT),
+          args: [x, ref("i.0", F64), ref("a.0", arrT)].slice(0, arity),
+          type: fnRet,
+          loc,
+        }),
+        then: [{ kind: "return", value: ref("i.0", F64), loc }],
+        else_: null,
+        loc,
+      },
+    ];
     const body: IrStmt[] = [
       readLenStmt(arrT, loc),
-      (last ? reverseCountedForLoop : countedForLoop)(loc, [
-        {
-          kind: "if",
-          cond: predToBool({
-            kind: "callValue",
-            callee: ref("f.0", fnT),
-            args: [getElemExpr(arrT, elem, loc), ref("i.0", F64), ref("a.0", arrT)].slice(0, arity),
-            type: fnRet,
-            loc,
-          }),
-          then: [{ kind: "return", value: ref("i.0", F64), loc }],
-          else_: null,
-          loc,
-        },
-      ]),
+      (last ? reverseCountedForLoop : countedForLoop)(loc, goneAwareBody(L, arrT, elem, loc, test, test)),
       { kind: "return", value: { kind: "numLit", value: -1, type: F64, loc }, loc },
     ];
     L.liftedFns.push({
@@ -3616,6 +3623,31 @@ function lowerOptionalDefaultArg(
       type: elem,
       loc,
     };
+  }
+
+/** The body of a find-family loop. These visit every index up to the length taken once,
+   * so a callback that shortens the array leaves indices that are gone: Node calls it with
+   * undefined there. Where the element type can hold that (a number's marker, a union with
+   * an undefined arm, dyn) the callback gets what a read of a hole gives it; the other types
+   * keep the plain read, which traps past the end. */
+  function goneAwareBody(L: Lowerer, arrT: IrType, elem: IrType, loc: SrcLoc,
+    present: (read: IrExpr) => IrStmt[],
+    absent: (gone: IrExpr) => IrStmt[],): IrStmt[] {
+    const read = getElemExpr(arrT, elem, loc) as IrExpr & { kind: "arrayGet" };
+    const gone: IrExpr | null = elem.kind === "f64"
+      ? { ...read, holeOnMiss: true }
+      : elem.kind === "dyn" || (elem.kind === "union" && L.armTag(elem.unionId, UNDEFINED_T) >= 0)
+        ? L.unassignedSlotInit(elem, loc)
+        : null;
+    if (gone === null) return present(read);
+    const length: IrExpr = { kind: "arrIntrinsic", method: "length", receiver: { kind: "varRef", localId: "a.0", type: arrT, loc }, args: [], type: F64, loc };
+    return [{
+      kind: "if",
+      cond: { kind: "bin", op: "<", left: { kind: "varRef", localId: "i.0", type: F64, loc }, right: length, type: BOOL, loc },
+      then: present(elem.kind === "f64" ? { ...read, inRange: true } : read),
+      else_: absent(gone),
+      loc,
+    }];
   }
 
 /** `for (i = 0; i < n; i++) { ...body }` over the conventional locals. */
