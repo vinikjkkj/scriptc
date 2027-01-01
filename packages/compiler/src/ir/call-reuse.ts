@@ -681,7 +681,7 @@ function findSites(mod: IrModule, report: string[]): Site[] {
         sites.push(site);
         const key = keys.map((f) => (f === null ? "value" : `fields(${f.join(",")})`)).join(",");
         report.push(`CALLREUSE qualifies ${where} key=[${key}] read=[${[...uses.unsafe].sort().join(",")}]`);
-        if (process.env["SCRIPTC_CRRUN"] === "1") {
+        if (process.env["SCRIPTC_CRRUN"] !== "0") {
           const plan = runPlan(fn, loop, store, call, keys);
           if (typeof plan === "string") report.push(`CALLREUSE run miss ${where}: ${plan}`);
           else {
