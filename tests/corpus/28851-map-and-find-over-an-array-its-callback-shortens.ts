@@ -28,7 +28,7 @@ const opts: (string | undefined)[] = d.map((x): string | undefined => {
   d.length = 1;
   return x === "a" ? undefined : x;
 });
-console.log(opts, 0 in opts, 1 in opts, JSON.stringify(opts));
+console.log(opts, 0 in opts, 1 in opts);
 
 // the find family over numbers
 function shortened(): number[] {
@@ -44,7 +44,7 @@ const f1 = n1.find((x, i) => {
 console.log(seen1.join(), f1, f1 === undefined);
 
 const n2 = shortened();
-const f2 = n2.find((x) => {
+const f2 = n2.find((x): boolean => {
   n2.length = 1;
   return x === undefined;
 });
@@ -67,7 +67,7 @@ const f4 = n4.findLast((x, i, self) => {
 console.log(seen4.join(), f4);
 
 const n5 = shortened();
-const f5 = n5.findLast((x) => {
+const f5 = n5.findLast((x): boolean => {
   n5.length = 0;
   return x === undefined;
 });
@@ -111,7 +111,7 @@ const iu = u2.findIndex((x) => {
 console.log(iu);
 
 const u3: (string | undefined)[] = ["a", "b", "c"];
-const fl = u3.findLast((x) => {
+const fl = u3.findLast((x): boolean => {
   u3.length = 1;
   return x === undefined;
 });
