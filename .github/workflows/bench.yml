@@ -310,9 +310,9 @@ jobs:
         run: |
           node ../wt/packages/cli/dist/main.js build tests/bench/harness/cycsim-control.ts --backend llvm -o "$RUNNER_TEMP/ctl"
           rc=0; "$RUNNER_TEMP/ctl" > "$RUNNER_TEMP/off.out" 2> "$RUNNER_TEMP/off.err" || rc=$?
-          echo "CTLRC off=$rc"; tail -5 "$RUNNER_TEMP/off.out" "$RUNNER_TEMP/off.err"
+          echo "CTLRC off=$rc"; tail -n 5 "$RUNNER_TEMP/off.out" "$RUNNER_TEMP/off.err"
           rc=0; SCR_CYCSIM=1 SCR_CYCSIM_V=1 "$RUNNER_TEMP/ctl" > "$RUNNER_TEMP/ctl.out" 2> "$RUNNER_TEMP/ctl.err" || rc=$?
-          echo "CTLRC on=$rc"; tail -30 "$RUNNER_TEMP/ctl.out" "$RUNNER_TEMP/ctl.err"
+          echo "CTLRC on=$rc"; tail -n 30 "$RUNNER_TEMP/ctl.out" "$RUNNER_TEMP/ctl.err"
           awk '/CONTROL armed-done/{a=1} /CONTROL cleared-done/{c=1} /^CYCSIM pass=/{ k = a ? (c ? "after" : "cleared") : "armed"; if (n[k]++ < 4) print "CTL", k, $0 } /^CONTROL/{print} END{for (k in n) print "CTLN", k, n[k]}' "$RUNNER_TEMP/ctl.err"
 
   build:
