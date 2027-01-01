@@ -1,5 +1,5 @@
 name: bench
-run-name: codec ceiling ${{ inputs.target }} ${{ inputs.tag }}
+run-name: codec decode only ${{ inputs.target }} ${{ inputs.tag }}
 'on':
   workflow_dispatch:
     inputs:
@@ -63,12 +63,15 @@ jobs:
         export SCC_CLI=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js
         bash "$BENCH_DIR/harness/mkbench.sh" "$STORE" messaging
         bash "$BENCH_DIR/harness/build.sh" "$STORE" "$BACKEND" "$BENCH_WORK/out/base" plain || { grep -a error "$BENCH_WORK"/out/base/*.log | head -20; exit 1; }
-        python3 -I "$BENCH_DIR/harness/codec/arm.py" e "$TREE" "$HOME"/.cache/scriptc/provenance/*
-        bash "$BENCH_DIR/harness/build.sh" "$STORE" "$BACKEND" "$BENCH_WORK/out/e" plain || { grep -a error "$BENCH_WORK"/out/e/*.log | head -20; exit 1; }
+        cp "$BENCH_WORK/out/base/messaging-$STORE-$BACKEND.bin" "$BENCH_WORK/base.bin.tmp"
         mkdir -p "$BENCH_WORK/bin"
-        cp "$BENCH_WORK/out/base/messaging-$STORE-$BACKEND.bin" "$BENCH_WORK/bin/base.bin"
-        cp "$BENCH_WORK/out/e/messaging-$STORE-$BACKEND.bin" "$BENCH_WORK/bin/e.bin"
-        cmp -s "$BENCH_WORK/bin/base.bin" "$BENCH_WORK/bin/e.bin" && { echo "arm e is the base binary"; exit 1; }
+        cp "$BENCH_WORK/base.bin.tmp" "$BENCH_WORK/bin/base.bin"
+        for arm in d e; do
+          python3 -I "$BENCH_DIR/harness/codec/arm.py" $arm "$TREE" "$HOME"/.cache/scriptc/provenance/*
+          bash "$BENCH_DIR/harness/build.sh" "$STORE" "$BACKEND" "$BENCH_WORK/out/$arm" plain || { grep -a error "$BENCH_WORK"/out/$arm/*.log | head -20; exit 1; }
+          cp "$BENCH_WORK/out/$arm/messaging-$STORE-$BACKEND.bin" "$BENCH_WORK/bin/$arm.bin"
+          cmp -s "$BENCH_WORK/bin/base.bin" "$BENCH_WORK/bin/$arm.bin" && { echo "arm $arm is the base binary"; exit 1; }
+        done
         sha256sum "$BENCH_WORK"/bin/*.bin
     - uses: actions/upload-artifact@v4
       with:
@@ -129,13 +132,15 @@ jobs:
         . tests/bench/harness/env.sh
         bash "$BENCH_DIR/harness/mkbench.sh" "$STORE" messaging
         chmod +x "$BENCH_WORK"/bin/*.bin
-        ZAPO_BENCH_SCENARIOS=send_1to1,recv_1to1 $BENCH_NODE "$BENCH_DIR/harness/run.mjs" --store "$STORE" --out "$BENCH_WORK/result" --reps 1 --node "base:$BENCH_WORK/bin/base.bin" "cand:$BENCH_WORK/bin/e.bin" || echo "run.mjs failed"
-        rc=0
-        for kind in check plant; do
-          $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$STORE"
-          p=0; [ $kind = plant ] && p=1
-          (cd "$TREE" && LABCODEC_CHECK=1 LABCODEC_PLANT=$p ZAPO_BENCH_STORE=$STORE ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=500 ZAPO_BENCH_SCENARIOS=send_1to1,recv_1to1 "$BENCH_WORK/bin/e.bin" > /dev/null 2> "$BENCH_WORK/$kind.err") || echo "$kind run exit $?"
-          echo "CODECCHECK $STORE $kind $(grep -a '^LABCODEC e enc' "$BENCH_WORK/$kind.err" | tail -1) mismatch_lines=$(grep -ac 'LABCODEC MISMATCH' "$BENCH_WORK/$kind.err")"
+        for arm in d e; do
+          ZAPO_BENCH_SCENARIOS=send_1to1,recv_1to1 $BENCH_NODE "$BENCH_DIR/harness/run.mjs" --store "$STORE" --out "$BENCH_WORK/result-$arm" --reps 1 --node "base:$BENCH_WORK/bin/base.bin" "cand:$BENCH_WORK/bin/$arm.bin" | sed "s/^/PARITY $arm /" || echo "run.mjs failed"
+          for kind in check plant replace; do
+            [ $arm = e ] && [ $kind = replace ] && continue
+            $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$STORE"
+            p=0; r=0; c=1; [ $kind = plant ] && p=1; [ $kind = replace ] && { r=1; c=0; }
+            (cd "$TREE" && LABCODEC_CHECK=$c LABCODEC_PLANT=$p LABCODEC_REPLACE=$r ZAPO_BENCH_STORE=$STORE ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=500 ZAPO_BENCH_SCENARIOS=send_1to1,recv_1to1 "$BENCH_WORK/bin/$arm.bin" > "$BENCH_WORK/$arm-$kind.out" 2> "$BENCH_WORK/$arm-$kind.err") || echo "$kind run exit $?"
+            echo "CODECCHECK $STORE $arm $kind $(grep -a '^LABCODEC . enc' "$BENCH_WORK/$arm-$kind.err" | tail -1) mismatch_lines=$(grep -ac 'LABCODEC MISMATCH' "$BENCH_WORK/$arm-$kind.err") $(grep -a -m1 '^LABGUARD' "$BENCH_WORK/$arm-$kind.err") err=$(grep -a -m1 'Error' "$BENCH_WORK/$arm-$kind.err" | cut -c1-200)"
+          done
         done
   marg:
     name: pairs ${{ matrix.store }} ${{ matrix.job }}
@@ -199,7 +204,7 @@ jobs:
         bash "$BENCH_DIR/harness/mkbench.sh" "$STORE" messaging
         cp "$BENCH_WORK/bin/base.bin" "$BENCH_WORK/bin/base2.bin"; chmod +x "$BENCH_WORK"/bin/*.bin
         echo "MARGCPU job=$MARG_JOB model=$(lscpu | sed -n 's/^Model name: *//p')" | tee "$BENCH_WORK/marg-$MARG_JOB.txt"
-        $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" 2000,5000 3 "$STORE" "base:$BENCH_WORK/bin/base.bin" "cand:$BENCH_WORK/bin/e.bin" "base2:$BENCH_WORK/bin/base2.bin" | tee -a "$BENCH_WORK/marg-$MARG_JOB.txt"
+        $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" 2000,5000 5 "$STORE" "base:$BENCH_WORK/bin/base.bin" "d:$BENCH_WORK/bin/d.bin" "e:$BENCH_WORK/bin/e.bin" "base2:$BENCH_WORK/bin/base2.bin" | tee -a "$BENCH_WORK/marg-$MARG_JOB.txt"
     - uses: actions/upload-artifact@v4
       if: always()
       with:
@@ -231,6 +236,8 @@ jobs:
     - run: |
         cat marg/marg-*.txt > all.txt
         grep -c '^MARGRAW' all.txt
-        echo "=== E (cand) against main (base)"; node tests/bench/harness/margtab.cjs all.txt || true
-        echo "=== A/A: base2 against base"; sed 's/^MARGRAW cand /MARGRAW arm_e /; s/^MARGRAW base2 /MARGRAW cand /' all.txt > aa.txt; node tests/bench/harness/margtab.cjs aa.txt || true
-        echo "=== calls"; grep '^MARGCALLS cand' all.txt | head -12; grep -c '^MARGCALLS cand .* enc=0 dec=0' all.txt || true
+        for arm in d e base2; do
+          echo "=== $arm against base"; grep -v -E "^MARGRAW (d|e|base2) " all.txt > one.txt; grep "^MARGRAW $arm " all.txt | sed "s/^MARGRAW $arm /MARGRAW cand /" >> one.txt; node tests/bench/harness/margtab.cjs one.txt | grep -E "DIFF|^MARGTAB .* (base|cand) |FAILED" || true
+        done
+        for arm in d e; do echo "=== calls $arm"; grep "^MARGCALLS $arm " all.txt | head -4; echo "CALLSUM $arm $(grep "^MARGCALLS $arm " all.txt | awk '{for(i=1;i<=NF;i++){split($i,k,"=");if(k[1]=="dec")d+=k[2];if(k[1]=="left")l+=k[2];if(k[1]=="enc")e+=k[2]}n++} END {print "runs="n" enc="e" dec="d" left="l}')"; done
+        

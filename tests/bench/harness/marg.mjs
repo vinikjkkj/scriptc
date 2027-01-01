@@ -55,8 +55,8 @@ for (let r = 0; r < reps; r += 1) for (const n of sizes) for (const a of order((
   console.log(`MARGRAW ${label} msgs=${n} rep=${(job - 1) * reps + r} exit=${res.code} ${Object.entries(res.out).map(([k, v]) => `${k}=${v.toFixed(2)}`).join(' ')} job=${job}`)
   for (const [ph, v] of Object.entries(res.held)) console.log(`MARGMEM ${label} ${ph} msgs=${n} rep=${(job - 1) * reps + r} job=${job} hwm_kb=${v.hwm} anon_kb=${v.anon}`)
   // LAB: the replaced codec's own counters (last line it printed)
-  const calls = [...res.err.matchAll(/LABCODEC e enc=(\d+) dec=(\d+)/g)].at(-1)
-  console.log(`MARGCALLS ${label} msgs=${n} rep=${(job - 1) * reps + r} job=${job} enc=${calls?.[1] ?? 0} dec=${calls?.[2] ?? 0}`)
+  const calls = [...res.err.matchAll(/LABCODEC \w+ enc=(\d+) dec=(\d+)(?: left=(\d+))?/g)].at(-1)
+  console.log(`MARGCALLS ${label} msgs=${n} rep=${(job - 1) * reps + r} job=${job} enc=${calls?.[1] ?? 0} dec=${calls?.[2] ?? 0} left=${calls?.[3] ?? 0}`)
   if (res.code !== 0) console.log(`MARGERR ${label} msgs=${n} ${res.err.split('\n').find((l) => /Error/.test(l)) ?? ''}`)
   else ((got[label] ??= {})[n] ??= []).push(res.out)
 }
