@@ -35,8 +35,8 @@ jobs:
           set -u
           cli=$PWD/packages/cli/dist/main.js
           cd lab/tests/lab/vl-any
-          for f in *.ts; do
-            p=${f%.ts}
+          for f in *.js; do
+            p=${f%.js}
             echo "PROBE $p node: $(node $f 2>&1 | tr '\n' '|')"
             for be in c llvm; do
               if SCRIPTC_PROJ_USE=1 SCRIPTC_PROJ_WHY=1 SCRIPTC_CLASS_VIEW_WHY=1 node $cli build $f --backend $be -o $p-$be > $p-$be.log 2>&1; then
