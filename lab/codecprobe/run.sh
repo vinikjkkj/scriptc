@@ -11,7 +11,7 @@ for arm in base d; do
   node --import tsx packages/fake-server/bench-messaging-redis/probe-codec.ts > /tmp/$arm.node.out 2> /tmp/$arm.node.err; echo "PROBE $arm node rc=$? $(grep -a '^LAB' /tmp/$arm.node.err | tr '\n' ' ')"; cut -c1-200 /tmp/$arm.node.out
   grep -a -m3 'Error' /tmp/$arm.node.err
   for be in c llvm; do
-    if ! node --max-old-space-size=12288 "$cli" build packages/fake-server/bench-messaging-redis/probe-codec.ts --backend $be --provenance-sources -o /tmp/$arm-$be.bin > /tmp/$arm-$be.log 2>&1; then echo "PROBE $arm $be BUILDFAIL"; grep -a -A4 'error SC' /tmp/$arm-$be.log | head -30; bad=1; continue; fi
+    if ! (cd "$ZB_APP" && node --max-old-space-size=12288 "$cli" build tree/packages/fake-server/bench-messaging-redis/probe-codec.ts --backend $be --provenance-sources -o /tmp/$arm-$be.bin > /tmp/$arm-$be.log 2>&1); then echo "PROBE $arm $be BUILDFAIL"; grep -a -A4 'error SC' /tmp/$arm-$be.log | head -30; bad=1; continue; fi
     /tmp/$arm-$be.bin > /tmp/$arm.$be.out 2> /tmp/$arm.$be.err; echo "PROBE $arm $be rc=$? $(grep -a '^LAB' /tmp/$arm.$be.err | tr '\n' ' ')"
     if cmp -s /tmp/$arm.node.out /tmp/$arm.$be.out; then echo "PROBE $arm $be SAME"; else echo "PROBE $arm $be DIFF"; head -c 600 /tmp/$arm.$be.out; head -5 /tmp/$arm.$be.err; bad=1; fi
   done
