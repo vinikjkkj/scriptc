@@ -17,6 +17,7 @@ env:
   SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
   NODE_HEAP_MB: '12288'
   BACKEND: llvm
+  INFLIGHT: '50'
 jobs:
   build:
     name: build ${{ matrix.store }}
@@ -198,7 +199,7 @@ jobs:
         bash "$BENCH_DIR/harness/mkbench.sh" "$STORE" messaging
         cp "$BENCH_WORK/bin/base.bin" "$BENCH_WORK/bin/base2.bin"; chmod +x "$BENCH_WORK"/bin/*.bin
         echo "MARGCPU job=$MARG_JOB model=$(lscpu | sed -n 's/^Model name: *//p')" | tee "$BENCH_WORK/marg-$MARG_JOB.txt"
-        $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" 2000,6000 3 "$STORE" "base:$BENCH_WORK/bin/base.bin" "cand:$BENCH_WORK/bin/e.bin" "base2:$BENCH_WORK/bin/base2.bin" | tee -a "$BENCH_WORK/marg-$MARG_JOB.txt"
+        $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" 2000,5000 3 "$STORE" "base:$BENCH_WORK/bin/base.bin" "cand:$BENCH_WORK/bin/e.bin" "base2:$BENCH_WORK/bin/base2.bin" | tee -a "$BENCH_WORK/marg-$MARG_JOB.txt"
     - uses: actions/upload-artifact@v4
       if: always()
       with:
