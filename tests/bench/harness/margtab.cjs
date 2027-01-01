@@ -36,16 +36,18 @@ for (const [phase, byArm] of Object.entries(runs)) {
     const h = (tOf(d.length - 1) * sd(d)) / Math.sqrt(d.length)
     console.log(`MARGNODE ${phase} ${arm === 'base' ? 'main' : 'main2'} median us/msg ours=${ours.toFixed(0)} node=${node.toFixed(0)} ratio=${(ours / node).toFixed(2)} excess mean=${mean(d).toFixed(0)} CI95 [${(mean(d) - h).toFixed(0)}, ${(mean(d) + h).toFixed(0)}] pairs=${d.length}`)
   }
-  if (!marg.base || !marg.cand) continue
-  const pairs = Object.keys(marg.base).filter((r) => r in marg.cand)
+  for (const other of ['base2', 'loop', 'all']) {
+  if (!marg.base || !marg[other]) continue
+  const pairs = Object.keys(marg.base).filter((r) => r in marg[other])
   if (pairs.length < 2) { console.log(`MARGTAB ${phase} fewer than 2 pairs`); continue }
-  const d = pairs.map((r) => marg.cand[r] - marg.base[r]), base = mean(pairs.map((r) => marg.base[r]))
+  const d = pairs.map((r) => marg[other][r] - marg.base[r]), base = mean(pairs.map((r) => marg.base[r]))
   const pct = (x) => ((100 * x) / base).toFixed(1)
   const ci = (v) => { const h = (tOf(v.length - 1) * sd(v)) / Math.sqrt(v.length); return `[${pct(mean(v) - h)}, ${pct(mean(v) + h)}]` }
   const byJob = {}
   pairs.forEach((r, i) => (byJob[jobOf[r]] ??= []).push(d[i]))
   const jobs = Object.values(byJob).map(mean)
-  console.log(`MARGTAB ${phase} DIFF cand-base ${pct(mean(d))}% median ${pct(med(d))}% pairs=${d.length} CI95 ${ci(d)} | jobs=${jobs.length}${jobs.length > 1 ? ` CI95 ${ci(jobs)}; per job ${Object.entries(byJob).map(([j, v]) => `${j}:${pct(mean(v))}%`).join(' ')}` : ''}`)
+  console.log(`MARGTAB ${phase} DIFF ${other}-base ${pct(mean(d))}% median ${pct(med(d))}% pairs=${d.length} CI95 ${ci(d)} | jobs=${jobs.length}${jobs.length > 1 ? ` CI95 ${ci(jobs)}; per job ${Object.entries(byJob).map(([j, v]) => `${j}:${pct(mean(v))}%`).join(' ')}` : ''}`)
+  }
 }
 for (const k of Object.keys(held).sort()) console.log(`MARGMEMTAB ${k} n=${held[k].length} hwm_kb median=${med(held[k].map((x) => x[0]))} anon_kb median=${med(held[k].map((x) => x[1]))}`)
 if (failed) { console.log(`MARGTAB ${failed} run(s) failed`); process.exit(1) }
