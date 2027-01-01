@@ -2005,6 +2005,7 @@ ScrDyn *scr_dyn_buffer_value(double which) {
   if (scr_bv_values[i] == NULL) {
     if (i == 0) {
       scr_bv_values[0] = scr_dyn_buffer_ctor(); /* +1 kept by the cache */
+      { extern ScrDyn *lab_buffer_ctor; lab_buffer_ctor = scr_bv_values[0]; } /* LAB */
       /* %Buffer%.prototype must exist with the constructor, or a read of it would mint a fresh object. */
       ScrDyn *pp = scr_dyn_buffer_value(15);
       scr_dyn_release(pp);
