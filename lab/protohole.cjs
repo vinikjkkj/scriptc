@@ -1,0 +1,14 @@
+const u = (x) => JSON.parse('[0]').map(function () { return x; })[0];
+Array.prototype[1] = 'P';
+const a = u([]); a.push(u('a')); a.length = 3;
+const seen = [];
+console.log('read', a[1], a[u('1')], a.at(1), a[4]);
+console.log('has', u(1) in a, Object.keys(a).join());
+a.forEach(function (x, i) { seen.push(i + ':' + x); }); console.log('forEach', seen.join());
+console.log('map', JSON.stringify(a.map(function (x) { return x; })));
+console.log('join', a.join(), a.indexOf('P'), a.includes('P'));
+const [, y] = a; console.log('destructure', y);
+const out = []; for (const v of a) out.push(v); console.log('forof', out.join());
+console.log('spread', JSON.stringify([...a]), JSON.stringify(a), JSON.stringify(a.slice()));
+delete Array.prototype[1];
+console.log('deleted', a[1]);
