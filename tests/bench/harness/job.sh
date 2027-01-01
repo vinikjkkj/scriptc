@@ -83,6 +83,7 @@ if [ "$program" = rest ]; then
     _bl=$BENCH_WORK/out/$side/zapo-rest-mysql-$BACKEND.build.log
     [ -f "$_bl" ] && bash "$BENCH_DIR/harness/diag.sh" "$_bl" > "$ART/diag-$side.txt"
   done
+  for _a in "${arms[@]}"; do echo "BINSIZE ${_a%%:*} $(stat -c %s "${_a#*:}")"; done
   _rf=(--smaps); [ "${IR:-0}" != 0 ] && { _rf+=(--ir); export RR_SLOW=${RR_SLOW:-60}; }
   RAN=1
   $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$BENCH_WORK/result" --reps "$REPS" "${_rf[@]}" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
@@ -119,6 +120,7 @@ if [ "${AA:-0}" = 1 ]; then
   cp "$b" "$BENCH_WORK/out/base/base2.bin"; chmod +x "$BENCH_WORK/out/base/base2.bin"; arms+=("base2:$BENCH_WORK/out/base/base2.bin")
 fi
 if [ "${PEAK:-0}" = 1 ]; then $BENCH_NODE "$BENCH_DIR/harness/peak.mjs" "$store" "$REPS" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}; fi
+for _a in "${arms[@]}"; do echo "BINSIZE ${_a%%:*} $(stat -c %s "${_a#*:}")"; done
 flags=(--store "$store" --out "$BENCH_WORK/result" --reps "$REPS" --smaps)
 [ "${NODE_REF:-true}" = true ] && flags+=(--node)
 [ "${IR:-0}" != 0 ] && flags+=(--ir "$IR")
