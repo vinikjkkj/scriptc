@@ -1,243 +1,46 @@
 name: bench
-run-name: codec decode only ${{ inputs.target }} ${{ inputs.tag }}
-'on':
+run-name: codec lab file alone
+on:
   workflow_dispatch:
     inputs:
       target:
         description: FULL sha of the compiler under test
         required: true
-      tag:
-        description: Free text
-        required: false
-        default: ''
 permissions:
   contents: read
 env:
   BENCH_WORK: ${{ github.workspace }}/bench-work
   SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
-  NODE_HEAP_MB: '12288'
-  BACKEND: llvm
-  INFLIGHT: '50'
 jobs:
-  build:
-    name: build ${{ matrix.store }}
+  probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
-    strategy:
-      fail-fast: false
-      matrix:
-        store:
-        - redis
-        - postgres
+    timeout-minutes: 45
     steps:
-    - uses: actions/checkout@v4
-      with:
-        path: benchsrc
-        sparse-checkout: |
-          tests/bench
-          tests/driver-rigs
-          tests/perf/clientbench/transport
-          tests/perf/dyncensus
-    - uses: actions/checkout@v4
-      with:
-        ref: ${{ inputs.target }}
-        path: wt
-    - uses: pnpm/action-setup@v4
-      with:
-        version: 11.1.3
-    - uses: actions/setup-node@v4
-      with:
-        node-version-file: wt/.node-version
-    - run: cd wt && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD
-    - working-directory: benchsrc
-      env:
-        GITHUB_TOKEN: ${{ github.token }}
-      run: bash tests/bench/harness/fetch-tree.sh
-    - name: base and E binaries
-      working-directory: benchsrc
-      env:
-        STORE: ${{ matrix.store }}
-      run: |
-        set -eu
-        . tests/bench/harness/env.sh
-        export SCC_CLI=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js
-        bash "$BENCH_DIR/harness/mkbench.sh" "$STORE" messaging
-        bash "$BENCH_DIR/harness/build.sh" "$STORE" "$BACKEND" "$BENCH_WORK/out/base" plain || { grep -a error "$BENCH_WORK"/out/base/*.log | head -20; exit 1; }
-        cp "$BENCH_WORK/out/base/messaging-$STORE-$BACKEND.bin" "$BENCH_WORK/base.bin.tmp"
-        mkdir -p "$BENCH_WORK/bin"
-        cp "$BENCH_WORK/base.bin.tmp" "$BENCH_WORK/bin/base.bin"
-        for arm in d e; do
-          python3 -I "$BENCH_DIR/harness/codec/arm.py" $arm "$TREE" "$HOME"/.cache/scriptc/provenance/*
-          bash "$BENCH_DIR/harness/build.sh" "$STORE" "$BACKEND" "$BENCH_WORK/out/$arm" plain || { grep -a error "$BENCH_WORK"/out/$arm/*.log | head -20; exit 1; }
-          cp "$BENCH_WORK/out/$arm/messaging-$STORE-$BACKEND.bin" "$BENCH_WORK/bin/$arm.bin"
-          cmp -s "$BENCH_WORK/bin/base.bin" "$BENCH_WORK/bin/$arm.bin" && { echo "arm $arm is the base binary"; exit 1; }
-        done
-        sha256sum "$BENCH_WORK"/bin/*.bin
-    - uses: actions/upload-artifact@v4
-      with:
-        name: codec-${{ matrix.store }}-bin
-        path: bench-work/bin/
-        if-no-files-found: error
-        retention-days: 7
-  check:
-    name: check ${{ matrix.store }}
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        store:
-        - redis
-        - postgres
-    services:
-      redis:
-        image: redis:8
-        ports:
-        - 6379:6379
-        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 20
-      postgres:
-        image: postgres:17
+      - uses: actions/checkout@v4
+        with:
+          path: lab
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          path: benchsrc
+          sparse-checkout: |
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+            tests/perf/dyncensus
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target }}
+          path: wt
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: wt/.node-version
+      - run: cd wt && pnpm install --frozen-lockfile && pnpm build
+      - working-directory: benchsrc
         env:
-          POSTGRES_PASSWORD: x
-        ports:
-        - 5432:5432
-        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
-    steps:
-    - uses: actions/checkout@v4
-      with:
-        path: benchsrc
-        sparse-checkout: |
-          tests/bench
-          tests/driver-rigs
-          tests/perf/clientbench/transport
-          tests/perf/dyncensus
-    - uses: actions/setup-node@v4
-      with:
-        node-version: 24.15.0
-    - working-directory: benchsrc
-      env:
-        GITHUB_TOKEN: ${{ github.token }}
-      run: bash tests/bench/harness/fetch-tree.sh
-    - uses: actions/download-artifact@v4
-      with:
-        name: codec-${{ matrix.store }}-bin
-        path: bench-work/bin
-    - name: output against Node, the byte check and its planted control
-      working-directory: benchsrc
-      env:
-        STORE: ${{ matrix.store }}
-      run: |
-        set -u
-        . tests/bench/harness/env.sh
-        bash "$BENCH_DIR/harness/mkbench.sh" "$STORE" messaging
-        chmod +x "$BENCH_WORK"/bin/*.bin
-        for arm in d e; do
-          ZAPO_BENCH_SCENARIOS=send_1to1,recv_1to1 $BENCH_NODE "$BENCH_DIR/harness/run.mjs" --store "$STORE" --out "$BENCH_WORK/result-$arm" --reps 1 --node "base:$BENCH_WORK/bin/base.bin" "cand:$BENCH_WORK/bin/$arm.bin" | sed "s/^/PARITY $arm /" || echo "run.mjs failed"
-          for kind in check plant replace; do
-            [ $arm = e ] && [ $kind = replace ] && continue
-            $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$STORE"
-            p=0; r=0; c=1; [ $kind = plant ] && p=1; [ $kind = replace ] && { r=1; c=0; }
-            (cd "$TREE" && LABCODEC_CHECK=$c LABCODEC_PLANT=$p LABCODEC_REPLACE=$r ZAPO_BENCH_STORE=$STORE ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=500 ZAPO_BENCH_SCENARIOS=send_1to1,recv_1to1 "$BENCH_WORK/bin/$arm.bin" > "$BENCH_WORK/$arm-$kind.out" 2> "$BENCH_WORK/$arm-$kind.err") || echo "$kind run exit $?"
-            echo "CODECCHECK $STORE $arm $kind $(grep -a '^LABCODEC . enc' "$BENCH_WORK/$arm-$kind.err" | tail -1) mismatch_lines=$(grep -ac 'LABCODEC MISMATCH' "$BENCH_WORK/$arm-$kind.err") $(grep -a -m1 '^LABGUARD' "$BENCH_WORK/$arm-$kind.err") err=$(grep -a -m1 'Error' "$BENCH_WORK/$arm-$kind.err" | cut -c1-200)"
-          done
-        done
-  marg:
-    name: pairs ${{ matrix.store }} ${{ matrix.job }}
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        store:
-        - redis
-        - postgres
-        job:
-        - 1
-        - 2
-        - 3
-        - 4
-        - 5
-    services:
-      redis:
-        image: redis:8
-        ports:
-        - 6379:6379
-        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 20
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: x
-        ports:
-        - 5432:5432
-        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
-    steps:
-    - uses: actions/checkout@v4
-      with:
-        path: benchsrc
-        sparse-checkout: |
-          tests/bench
-          tests/driver-rigs
-          tests/perf/clientbench/transport
-          tests/perf/dyncensus
-    - uses: actions/setup-node@v4
-      with:
-        node-version: 24.15.0
-    - working-directory: benchsrc
-      env:
-        GITHUB_TOKEN: ${{ github.token }}
-      run: bash tests/bench/harness/fetch-tree.sh
-    - uses: actions/download-artifact@v4
-      with:
-        name: codec-${{ matrix.store }}-bin
-        path: bench-work/bin
-    - name: marginal pairs
-      working-directory: benchsrc
-      env:
-        STORE: ${{ matrix.store }}
-        MARG_JOB: ${{ matrix.job }}
-        ZAPO_BENCH_SCENARIOS: send_1to1,recv_1to1
-      run: |
-        set -o pipefail
-        . tests/bench/harness/env.sh
-        bash "$BENCH_DIR/harness/mkbench.sh" "$STORE" messaging
-        cp "$BENCH_WORK/bin/base.bin" "$BENCH_WORK/bin/base2.bin"; chmod +x "$BENCH_WORK"/bin/*.bin
-        echo "MARGCPU job=$MARG_JOB model=$(lscpu | sed -n 's/^Model name: *//p')" | tee "$BENCH_WORK/marg-$MARG_JOB.txt"
-        $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" 2000,5000 5 "$STORE" "base:$BENCH_WORK/bin/base.bin" "d:$BENCH_WORK/bin/d.bin" "e:$BENCH_WORK/bin/e.bin" "base2:$BENCH_WORK/bin/base2.bin" | tee -a "$BENCH_WORK/marg-$MARG_JOB.txt"
-    - uses: actions/upload-artifact@v4
-      if: always()
-      with:
-        name: codec-${{ matrix.store }}-marg-${{ matrix.job }}
-        path: bench-work/marg-*.txt
-        if-no-files-found: ignore
-        retention-days: 7
-  table:
-    name: MARGTAB ${{ matrix.store }}
-    needs: marg
-    if: always()
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        store:
-        - redis
-        - postgres
-    steps:
-    - uses: actions/checkout@v4
-      with:
-        sparse-checkout: tests/bench/harness
-    - uses: actions/download-artifact@v4
-      with:
-        pattern: codec-${{ matrix.store }}-marg-*
-        path: marg
-        merge-multiple: true
-    - run: |
-        cat marg/marg-*.txt > all.txt
-        grep -c '^MARGRAW' all.txt
-        for arm in d e base2; do
-          echo "=== $arm against base"; grep -v -E "^MARGRAW (d|e|base2) " all.txt > one.txt; grep "^MARGRAW $arm " all.txt | sed "s/^MARGRAW $arm /MARGRAW cand /" >> one.txt; node tests/bench/harness/margtab.cjs one.txt | grep -E "DIFF|^MARGTAB .* (base|cand) |FAILED" || true
-        done
-        for arm in d e; do echo "=== calls $arm"; grep "^MARGCALLS $arm " all.txt | head -4; echo "CALLSUM $arm $(grep "^MARGCALLS $arm " all.txt | awk '{for(i=1;i<=NF;i++){split($i,k,"=");if(k[1]=="dec")d+=k[2];if(k[1]=="left")l+=k[2];if(k[1]=="enc")e+=k[2]}n++} END {print "runs="n" enc="e" dec="d" left="l}')"; done
-        
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - run: bash lab/lab/codecprobe/run.sh
