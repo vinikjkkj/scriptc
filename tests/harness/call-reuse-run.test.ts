@@ -181,8 +181,8 @@ const ROWS: [string, string[]][] = [
   ["length", ["turn"]],
   ["view", ["turn"]],
   ["members", ["turn"]],
-  ["membergetter", []],
-  ["memberproxy", []],
+  ["membergetter", ["operand"]],
+  ["memberproxy", ["operand"]],
   ["twice", ["turn"]],
   ["oldobject", ["turn", "slot"]],
   ["refused", []],
@@ -204,7 +204,8 @@ async function build(backend: "c" | "llvm", env: Record<string, string>): Promis
     writes.push(String(chunk));
     return true;
   });
-  const set = { SCRIPTC_CRRUN: "1", SCRIPTC_CALLREUSE: "report", ...env };
+  // SCRIPTC_CALLREUSE=report only judges: it rewrites nothing, so the program that runs is built without it
+  const set = { SCRIPTC_CRRUN: "1", ...env };
   Object.assign(process.env, set);
   try {
     const r = await compile(entry, { outPath: binary, outDir: dir, backend });
@@ -228,17 +229,19 @@ function run(built: { binary: string; entry: string; dir: string }, row: string)
 
 describe.each(["c", "llvm"] as const)("the run of hits, %s", (backend) => {
   let built: Awaited<ReturnType<typeof build>>;
+  let report: string[] = [];
   beforeAll(async () => {
+    report = (await build(backend, { SCRIPTC_CALLREUSE: "report" })).report;
+    console.log(report.join("\n"));
     built = await build(backend, {});
-    console.log(built.report.join("\n"));
   }, 600_000);
 
   test("the shapes that are refused say why", () => {
-    for (const [fn, why] of REFUSED) expect(built.report.filter((l) => l.includes(` in ${fn} `) && l.includes("run miss")).join("\n"), fn).toMatch(why);
+    for (const [fn, why] of REFUSED) expect(report.filter((l) => l.includes(` in ${fn} `) && l.includes("run miss")).join("\n"), fn).toMatch(why);
     // the call reuse itself does not take a loop that feeds an element back to the callee
-    expect(built.report.filter((l) => l.startsWith("CALLREUSE miss") && l.includes(" in destsource ")).length).toBe(1);
-    for (const fn of ["bytwo", "counted", "destsource"]) expect(built.report.filter((l) => l.includes(` in ${fn} `) && l.includes("run qualifies")), fn).toEqual([]);
-    for (const fn of ["plain", "bylength", "members", "twice"]) expect(built.report.filter((l) => l.includes(` in ${fn} `) && l.includes("run qualifies")).length, fn).toBeGreaterThan(0);
+    expect(report.filter((l) => l.startsWith("CALLREUSE miss") && l.includes(" in destsource ")).length).toBe(1);
+    for (const fn of ["bytwo", "counted", "destsource"]) expect(report.filter((l) => l.includes(` in ${fn} `) && l.includes("run qualifies")), fn).toEqual([]);
+    for (const fn of ["plain", "bylength", "members", "twice"]) expect(report.filter((l) => l.includes(` in ${fn} `) && l.includes("run qualifies")).length, fn).toBeGreaterThan(0);
   });
 
   test.each(ROWS)("%s prints what Node prints", (row, above) => {
