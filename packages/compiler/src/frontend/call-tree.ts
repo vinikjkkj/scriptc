@@ -21,8 +21,6 @@ const UNK: unique symbol = Symbol("unknown");
 
 class Obj {
   readonly props = new Map<string, V>();
-  /** Slots written twice with different values, or under an undecided condition. */
-  readonly unstable = new Set<string>();
   constructor(
     public proto: Obj | null,
     readonly fn: ts.Node | null = null,
@@ -90,14 +88,6 @@ class Startup {
   private steps = 0;
   private undecided = 0;
   private readonly active = new Map<Obj, number>();
-  /** Every constructor whose prototype was touched. */
-  readonly ctors = new Set<Obj>();
-  /** Every closure made while the file started. */
-  readonly closures: Obj[] = [];
-  /** Every run of a closure, with the scope its parameters were bound in. */
-  readonly activations: { f: Obj; scope: Scope }[] = [];
-  /** Call sites that reached a closure of the file (or a builtin that keeps nothing). */
-  readonly followed = new Set<ts.Node>();
   readonly objectProto = new Obj(null);
   private readonly globalScope: Scope;
   readonly exports: Obj;
@@ -136,7 +126,6 @@ class Startup {
 
   private closure(node: ts.Node, scope: Scope): Obj {
     const f = new Obj(this.objectProto, node, scope);
-    this.closures.push(f);
     return f;
   }
 
@@ -147,9 +136,6 @@ class Startup {
 
   private write(target: V, name: string, v: V): void {
     if (!(target instanceof Obj)) return;
-    const old = target.props.get(name);
-    if (target.props.has(name) && old !== v) target.unstable.add(name);
-    if (this.undecided > 0) target.unstable.add(name);
     target.props.set(name, v);
   }
 
@@ -160,7 +146,6 @@ class Startup {
       p.props.set("constructor", f);
       f.props.set("prototype", p);
     }
-    this.ctors.add(f);
     return p;
   }
 
@@ -190,7 +175,6 @@ class Startup {
     this.active.set(f, depth + 1);
     const scope: Scope = { vars: new Map(), parent: f.scope, self };
     paramNames(node).forEach((p, i) => scope.vars.set(p, args[i]));
-    this.activations.push({ f, scope });
     let result: V = undefined;
     if (ts.isBlock(node.body)) {
       this.declare(node.body, scope);
@@ -294,7 +278,6 @@ class Startup {
         const k = this.key(callee, scope);
         f = k === null ? UNK : this.member(self, k);
       } else f = this.expression(callee, scope);
-      if (f instanceof Obj && (f.fn !== null || f.builtin !== null)) this.followed.add(x);
       return this.call(f, self, x.arguments.map((a) => this.expression(a, scope)));
     }
     if (ts.isNewExpression(x)) {
@@ -340,7 +323,6 @@ class Startup {
         const out = v === UNK ? UNK : rhs;
         if (k !== null) {
           if (k === "prototype" && target instanceof Obj && out instanceof Obj) {
-            this.ctors.add(target);
             if (!out.props.has("constructor")) out.props.set("constructor", target);
           }
           this.write(target, k, out);
@@ -362,22 +344,6 @@ class Startup {
     }
     this.expression(x.right, scope);
     return UNK;
-  }
-
-  /** A `.`-path from a closure's scope, without running anything. */
-  pure(e: ts.Expression, scope: Scope, locals: ReadonlySet<string>): V {
-    const x = strip(e);
-    if (ts.isIdentifier(x)) {
-      if (locals.has(x.text)) return UNK;
-      const s = lookup(scope, x.text);
-      return s === null ? UNK : s.vars.get(x.text);
-    }
-    if (ts.isPropertyAccessExpression(x)) return this.member(this.pure(x.expression, scope, locals), x.name.text);
-    return UNK;
-  }
-
-  protoObject(ctor: Obj): Obj {
-    return this.prototypeOf(ctor);
   }
 }
 
@@ -412,15 +378,206 @@ const ROWS: readonly string[] = [
   "handover", // a codec passes its writer or reader to a nested codec: the callee is tested against the pinned one before the call
 ];
 
-const WALK_LIMIT = 12_000_000;
+const WALK_LIMIT = 60_000_000;
+
+/* Values are object ids and a node's set is a bit set. A value a node already
+ * holds is dropped where it arrives; a node is queued once with everything it
+ * has not passed on yet; nodes on a cycle of plain copies become one. */
+const OBJECTS: Ob[] = [];
+const FLOWS: Flow[] = [];
+
+interface Watcher {
+  readonly f: (o: Ob) => void;
+  readonly seen: Set<number>;
+}
 
 class Flow {
-  readonly has = new Set<Ob>();
+  bits = new Uint32Array(0);
+  /** Held but not yet passed on. */
+  delta: number[] = [];
+  queued = false;
   readonly to = new Set<Flow>();
-  readonly on: ((o: Ob) => void)[] = [];
+  on: Watcher[] = [];
+  /** The node this one became part of. */
+  rep: Flow | null = null;
+  constructor() {
+    FLOWS.push(this);
+  }
+  get has(): ReadonlySet<Ob> {
+    return new Set(ids(find(this)).map((i) => OBJECTS[i]!));
+  }
+}
+
+function find(f: Flow): Flow {
+  while (f.rep !== null) {
+    if (f.rep.rep !== null) f.rep = f.rep.rep;
+    f = f.rep;
+  }
+  return f;
+}
+
+function ids(f: Flow): number[] {
+  const out: number[] = [];
+  for (let w = 0; w < f.bits.length; w++) {
+    for (let n = f.bits[w]!; n !== 0; n &= n - 1) out.push(w * 32 + 31 - Math.clz32(n & -n));
+  }
+  return out;
+}
+
+function room(f: Flow, words: number): void {
+  if (words <= f.bits.length) return;
+  const bits = new Uint32Array(Math.max(words, f.bits.length * 2));
+  bits.set(f.bits);
+  f.bits = bits;
+}
+
+class Solver {
+  private nodes: Flow[] = [];
+  private head = 0;
+  private readonly fresh: [Flow, Watcher][] = [];
+  private readonly sources = new Set<Flow>();
+  private collapseAt = 2_000;
+  private handled = 0;
+  steps = 0;
+  put(f: Flow, id: number): void {
+    const w = id >>> 5;
+    room(f, w + 1);
+    const mask = 1 << (id & 31);
+    if ((f.bits[w]! & mask) !== 0) return;
+    f.bits[w]! |= mask;
+    f.delta.push(id);
+    this.schedule(f);
+  }
+  private schedule(f: Flow): void {
+    if (f.queued) return;
+    f.queued = true;
+    this.nodes.push(f);
+  }
+  /** `to` takes everything `from` holds and will hold: a union of words. */
+  private union(from: Flow, to: Flow): void {
+    room(to, from.bits.length);
+    for (let w = 0; w < from.bits.length; w++) {
+      let n = from.bits[w]! & ~to.bits[w]!;
+      if (n === 0) continue;
+      to.bits[w]! |= n;
+      for (; n !== 0; n &= n - 1) to.delta.push(w * 32 + 31 - Math.clz32(n & -n));
+      this.schedule(to);
+    }
+  }
+  edge(from: Flow, to: Flow): void {
+    const a = find(from);
+    const b = find(to);
+    if (a === b || a.to.has(b)) return;
+    a.to.add(b);
+    this.sources.add(a);
+    this.union(a, b);
+  }
+  watch(flow: Flow, f: (o: Ob) => void): void {
+    const w: Watcher = { f, seen: new Set() };
+    find(flow).on.push(w);
+    this.fresh.push([flow, w]);
+  }
+  private deliver(w: Watcher, id: number): void {
+    if (w.seen.has(id)) return;
+    w.seen.add(id);
+    this.steps++;
+    w.f(OBJECTS[id]!);
+  }
+  /** Distinct (node, value) facts, a merged node counting once for each member. */
+  facts(): number {
+    return FLOWS.reduce((n, f) => n + ids(find(f)).length, 0);
+  }
+  run(): boolean {
+    while (this.fresh.length > 0 || this.head < this.nodes.length) {
+      if (this.steps > WALK_LIMIT) return false;
+      const next = this.fresh.pop();
+      if (next !== undefined) {
+        for (const id of ids(find(next[0]))) this.deliver(next[1], id);
+        continue;
+      }
+      const n = this.nodes[this.head++]!;
+      if (n.rep !== null) continue;
+      n.queued = false;
+      const delta = n.delta;
+      n.delta = [];
+      for (const target of n.to) {
+        const t = find(target);
+        if (t === n) continue;
+        for (const id of delta) this.put(t, id);
+        this.steps += delta.length;
+      }
+      for (const w of n.on) for (const id of delta) this.deliver(w, id);
+      if (++this.handled >= this.collapseAt) {
+        this.collapseAt *= 2;
+        this.collapse();
+      }
+    }
+    return true;
+  }
+  /** Tarjan, without recursion: every strongly connected set becomes a node. */
+  private collapse(): void {
+    const index = new Map<Flow, number>();
+    const low = new Map<Flow, number>();
+    const stack: Flow[] = [];
+    const open = new Set<Flow>();
+    const merge: Flow[][] = [];
+    const work: { n: Flow; next: Iterator<Flow> }[] = [];
+    const enter = (n: Flow): void => {
+      index.set(n, index.size);
+      low.set(n, index.get(n)!);
+      stack.push(n);
+      open.add(n);
+      work.push({ n, next: n.to.values() });
+    };
+    for (const source of this.sources) {
+      const root = find(source);
+      if (index.has(root)) continue;
+      enter(root);
+      while (work.length > 0) {
+        const top = work[work.length - 1]!;
+        const step = top.next.next();
+        if (step.done !== true) {
+          const m = find(step.value);
+          if (!index.has(m)) enter(m);
+          else if (open.has(m)) low.set(top.n, Math.min(low.get(top.n)!, index.get(m)!));
+          continue;
+        }
+        work.pop();
+        const parent = work[work.length - 1];
+        if (parent !== undefined) low.set(parent.n, Math.min(low.get(parent.n)!, low.get(top.n)!));
+        if (low.get(top.n) !== index.get(top.n)) continue;
+        const set: Flow[] = [];
+        for (let m = stack.pop()!; ; m = stack.pop()!) {
+          open.delete(m);
+          set.push(m);
+          if (m === top.n) break;
+        }
+        if (set.length > 1) merge.push(set);
+      }
+    }
+    for (const [into, ...rest] of merge) {
+      const r = into!;
+      for (const m of rest) {
+        room(r, m.bits.length);
+        for (let w = 0; w < m.bits.length; w++) r.bits[w]! |= m.bits[w]!;
+        for (const t of m.to) r.to.add(t);
+        r.on = r.on.concat(m.on);
+        m.rep = r;
+        m.to.clear();
+        m.on = [];
+        m.delta = [];
+        m.bits = new Uint32Array(0);
+      }
+      r.to.delete(r);
+      // Everything again: the members' successors and watchers have not all seen it.
+      r.delta = ids(r);
+      this.schedule(r);
+    }
+  }
 }
 
 class Ob {
+  readonly id: number;
   why: string | null = null;
   held: string | null = null;
   accessor = false;
@@ -435,7 +592,9 @@ class Ob {
     readonly node: ts.Node | null,
     readonly env: Frame | null,
     readonly name: string,
-  ) {}
+  ) {
+    this.id = OBJECTS.push(this) - 1;
+  }
 }
 
 interface Codec {
@@ -513,8 +672,13 @@ function codecOf(fn: Fn): Codec | null {
 }
 
 class Walk {
-  private queue: (() => void)[] = [];
-  steps = 0;
+  private readonly solver = new Solver();
+  get facts(): number {
+    return this.solver.facts();
+  }
+  get steps(): number {
+    return this.solver.steps;
+  }
   private readonly outside = new Ob("builtin", null, null, "outside");
   private readonly out = new Flow();
   private readonly nothing = new Flow();
@@ -523,7 +687,6 @@ class Walk {
   readonly byNode = new Map<ts.Node, Frame[]>();
   private readonly factories = new Map<ts.Node, boolean>();
   private readonly ids = new Map<object, number>();
-  private traced = 0;
   private readonly sinks = new Map<string, Flow>();
   private readonly objects: Ob[] = [];
   private readonly every: Frame[] = [];
@@ -534,84 +697,44 @@ class Walk {
     private readonly sf: ts.SourceFile,
     private readonly without: string,
   ) {
-    const began = performance.now();
-    this.out.has.add(this.outside);
+    this.add(this.out, this.outside);
     const top = this.frame(null, null, 0);
     this.add(top.self, this.outside);
     this.declare(sf, top);
     for (const s of sf.statements) this.statement(s, top);
-    // First in, first out, a generation at a time.
-    while (this.queue.length > 0 && this.steps < WALK_LIMIT) {
-      const now = this.queue;
-      this.queue = [];
-      for (const task of now) task();
-      this.steps += now.length;
-      if (process.env["SCRIPTC_CALLTREE_TRACE"] !== undefined && this.steps > this.traced + 1_000_000) {
-        this.traced = this.steps;
-        process.stderr.write(`walk steps ${this.steps} queued ${this.queue.length} objects ${this.objects.length} frames ${this.every.length} ms ${(performance.now() - began).toFixed(0)}\n`);
-        const big: [number, string][] = [];
-        for (const o of this.objects) for (const [n, f] of o.slots) if (f.has.size > 200) big.push([f.has.size, `${o.name}.${n}`]);
-        for (const o of this.objects) for (const [n, f] of [["*", o.star], ["?", o.any]] as const) if (f !== null && f.has.size > 200) big.push([f.has.size, `${o.name}.${n}`]);
-        for (const fr of this.every) for (const [n, f] of fr.vars) if (f.has.size > 200) big.push([f.has.size, `var ${n}@${fr.fn === null ? 0 : this.at(fr.fn)}`]);
-        big.sort((a, b) => b[0] - a[0]);
-        process.stderr.write(`walk big ${big.length}: ${big.slice(0, 8).map(([n, name]) => `${n} ${name}`).join(", ")}\n`);
-      }
-    }
-    if (this.queue.length > 0) this.broken = `not settled after ${this.steps} steps`;
+    if (!this.solver.run()) this.broken = `not settled after ${this.steps} steps`;
   }
-
   private row(name: string): boolean {
     return name !== this.without && ROWS.includes(name);
   }
-
   private at(n: ts.Node): number {
     return n.getStart(this.sf);
   }
-
   private id(o: object): number {
     let n = this.ids.get(o);
     if (n === undefined) this.ids.set(o, (n = this.ids.size));
     return n;
   }
-
   private add(into: Flow, o: Ob): void {
-    if (into.has.has(o)) return;
-    into.has.add(o);
-    for (const next of into.to) this.queue.push(() => this.add(next, o));
-    for (const f of into.on) this.queue.push(() => f(o));
+    this.solver.put(find(into), o.id);
   }
-
   private edge(from: Flow, to: Flow): void {
-    if (from === to || from.to.has(to)) return;
-    from.to.add(to);
-    for (const o of from.has) this.queue.push(() => this.add(to, o));
+    this.solver.edge(from, to);
   }
-
   private watch(flow: Flow, f: (o: Ob) => void): void {
-    const seen = new Set<Ob>();
-    const once = (o: Ob): void => {
-      if (seen.has(o)) return;
-      seen.add(o);
-      f(o);
-    };
-    flow.on.push(once);
-    for (const o of flow.has) this.queue.push(() => once(o));
+    this.solver.watch(flow, f);
   }
-
   private one(o: Ob): Flow {
     const f = new Flow();
-    f.has.add(o);
+    this.add(f, o);
     return f;
   }
-
   /* ---- objects ---- */
-
   private ob(kind: "object" | "function", node: ts.Node, env: Frame | null, name: string): Ob {
     const o = new Ob(kind, node, env, name);
     this.objects.push(o);
     return o;
   }
-
   private slot(o: Ob, name: string): Flow {
     if (o === this.outside) return this.out;
     let f = o.slots.get(name);
@@ -624,7 +747,6 @@ class Walk {
     }
     return f;
   }
-
   private any(o: Ob): Flow {
     if (o === this.outside) return this.out;
     if (o.any === null) {
@@ -635,7 +757,6 @@ class Walk {
     }
     return o.any;
   }
-
   private star(o: Ob): Flow {
     if (o.star === null) {
       o.star = new Flow();
@@ -643,7 +764,6 @@ class Walk {
     }
     return o.star;
   }
-
   private inherit(o: Ob, p: Ob): void {
     if (o === this.outside || o === p || o.protos.has(p)) return;
     o.protos.add(p);
@@ -651,7 +771,6 @@ class Walk {
     if (o.any !== null) this.edge(this.any(p), o.any);
     if (o.why !== null) this.escape(p, o.why);
   }
-
   private escape(o: Ob, why: string): void {
     if (o === this.outside || o.why !== null) return;
     o.why = why;
@@ -665,7 +784,6 @@ class Walk {
     for (const p of o.protos) this.escape(p, `a prototype of ${o.name}, ${why}`);
     if (o.kind === "function") this.invoke(o, this.out, { fixed: [], rest: this.out }, sink, null, true);
   }
-
   private sink(why: string): Flow {
     let f = this.sinks.get(why);
     if (f === undefined) {
@@ -674,17 +792,14 @@ class Walk {
     }
     return f;
   }
-
   private drop(value: Flow, why: string, n: ts.Node): void {
     this.edge(value, this.sink(`${why} at ${this.at(n)}`));
   }
-
   private make(n: ts.Node, frame: Frame, name: string): Ob {
     let o = frame.made.get(n);
     if (o === undefined) frame.made.set(n, (o = this.ob("object", n, frame, `${name}@${this.at(n)}`)));
     return o;
   }
-
   private closure(n: Fn, frame: Frame): Ob {
     let o = frame.made.get(n);
     if (o === undefined) {
@@ -697,15 +812,12 @@ class Walk {
     }
     return o;
   }
-
   /* ---- functions ---- */
-
   private frame(parent: Frame | null, codec: Codec | null, depth: number): Frame {
     const f: Frame = { parent, vars: new Map(), self: new Flow(), ret: new Flow(), own: new Flow(), codec, depth, made: new Map(), incoming: new Flow(), fn: null };
     this.every?.push(f);
     return f;
   }
-
   private factory(fn: Fn): boolean {
     let known = this.factories.get(fn);
     if (known === undefined) {
@@ -727,7 +839,6 @@ class Walk {
     }
     return known;
   }
-
   private declare(body: ts.Node, frame: Frame): void {
     const fns: ts.FunctionDeclaration[] = [];
     hoisted(
@@ -742,7 +853,6 @@ class Walk {
     );
     for (const d of fns) if (d.name !== undefined) this.add(frame.vars.get(d.name.text)!, this.closure(d, frame));
   }
-
   private enter(f: Ob, site: ts.Node | null): Frame | null {
     const fn = f.node as Fn;
     const env = f.env!;
@@ -770,7 +880,6 @@ class Walk {
     else this.edge(this.value(body as ts.Expression, frame), frame.ret);
     return frame;
   }
-
   private invoke(f: Ob, self: Flow, args: Args, result: Flow, site: ts.Node | null, fromOutside: boolean, keep = -1): void {
     if (f === this.outside) {
       const why = `passed to an unknown callee at ${site === null ? 0 : this.at(site)}`;
@@ -825,7 +934,6 @@ class Walk {
       if (!fromOutside) this.edge(frame.own, result);
     } else this.drop(frame.ret, "returned (row return is out)", fn);
   }
-
   private builtin(name: string, args: Args, result: Flow, site: ts.Node | null): void {
     const call = site !== null && (ts.isCallExpression(site) || ts.isNewExpression(site)) ? site : null;
     const [a, b, c] = args.fixed;
@@ -862,12 +970,9 @@ class Walk {
       this.add(result, this.make(call, this.scratch, "names"));
     } else unknown();
   }
-
   /* ---- syntax ---- */
-
   private readonly mentioned = new Map<ts.Node, Set<string>>();
   private readonly scratch: Frame = this.frame(null, null, 0);
-
   private lookup(frame: Frame, name: string): Flow | null {
     for (let f: Frame | null = frame; f !== null; f = f.parent) {
       const v = f.vars.get(name);
@@ -875,7 +980,6 @@ class Walk {
     }
     return null;
   }
-
   private free(name: string): Flow {
     if (name === "undefined") return this.nothing;
     if (name !== "Object" && name !== "eval") return this.out;
@@ -891,7 +995,6 @@ class Walk {
     }
     return f;
   }
-
   /** A node the list does not name: every value it mentions goes outside. */
   private unlisted(n: ts.Node, frame: Frame): Flow {
     const why = `unlisted syntax (kind ${n.kind}) at ${this.at(n)}`;
@@ -908,7 +1011,6 @@ class Walk {
     visit(n);
     return this.out;
   }
-
   private value(e: ts.Expression, frame: Frame): Flow {
     const x = strip(e);
     if (ts.isIdentifier(x)) {
@@ -1317,67 +1419,6 @@ function instanceOf(o: Ob, ctors: Flow): boolean {
   return false;
 }
 
-interface Idiom {
-  readonly node: ts.Node;
-  readonly param: number;
-  readonly ctor: Obj;
-  readonly kind: "convert" | "default";
-}
-
-/** `x instanceof C || (x = C.create(x))`, or `p || (p = ... C.create() ...)`, in the leading statement. */
-const idioms = new WeakMap<Obj, Idiom | null>();
-
-function idiomOf(run: Startup, fn: Obj): Idiom | null {
-  let known = idioms.get(fn);
-  if (known === undefined) idioms.set(fn, (known = findIdiom(run, fn)));
-  return known;
-}
-
-function findIdiom(run: Startup, fn: Obj): Idiom | null {
-  const node = fn.fn;
-  if (node === null || !isFnNode(node) || node.body === undefined || !ts.isBlock(node.body)) return null;
-  const names = paramNames(node);
-  const locals = new Set(names);
-  const ctorOf = (e: ts.Expression): Obj | null => {
-    const v = run.pure(e, fn.scope!, locals);
-    return v instanceof Obj && v.fn !== null ? v : null;
-  };
-  const created = (e: ts.Node): Obj | null => {
-    if (ts.isCallExpression(e) && ts.isPropertyAccessExpression(e.expression)) {
-      const c = ctorOf(e.expression.expression);
-      if (c !== null && c.props.has(e.expression.name.text)) return c;
-    }
-    let found: Obj | null = null;
-    ts.forEachChild(e, (child) => {
-      found ??= created(child);
-    });
-    return found;
-  };
-  let out: Idiom | null = null;
-  const visit = (n: ts.Node): void => {
-    if (out !== null || isFnNode(n)) return;
-    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.BarBarToken) {
-      const left = strip(n.left);
-      const right = strip(n.right);
-      if (ts.isBinaryExpression(right) && right.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(right.left)) {
-        const param = names.indexOf(right.left.text);
-        if (param >= 0 && ts.isIdentifier(left) && left.text === right.left.text) {
-          const ctor = created(right.right);
-          if (ctor !== null) out = { node: n, param, ctor, kind: "default" };
-        } else if (param >= 0 && ts.isBinaryExpression(left) && left.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword) {
-          const ctor = ctorOf(left.right);
-          if (ctor !== null) out = { node: n, param, ctor, kind: "convert" };
-        }
-        if (out !== null) return;
-      }
-    }
-    ts.forEachChild(n, visit);
-  };
-  const first = node.body.statements[0];
-  if (first !== undefined) visit(first);
-  return out;
-}
-
 /** The names of `a.b.c`, or null for anything else. */
 function chain(e: ts.Expression): string[] | null {
   const x = strip(e);
@@ -1428,11 +1469,11 @@ export function reportCallTrees(files: readonly ts.SourceFile[], write: (line: s
             const found = exported(run, path);
             if (found.length !== 1) continue;
             const fn = found[0]!;
-            const idiom = idiomOf(run, fn);
+            const idiom = codecOf(fn.fn as Fn);
             if (idiom === null || seen.has(fn)) continue;
             // A writer the call returns must be consumed by a method at once.
             const consumed = ts.isPropertyAccessExpression(n.parent) && ts.isCallExpression(n.parent.parent) && n.parent.parent.expression === n.parent;
-            if (idiom.kind === "default" && !consumed) continue;
+            if (!idiom.convert && !consumed) continue;
             seen.add(fn);
             let walk = walks.get(sf);
             if (walk === undefined) {
@@ -1440,7 +1481,7 @@ export function reportCallTrees(files: readonly ts.SourceFile[], write: (line: s
               walks.set(sf, (walk = new Walk(sf, without)));
               walked += performance.now() - start;
             }
-            const head = `CALLTREE root ${path.join(".")} in ${sf.fileName}:${fn.fn!.getStart(sf)} (${idiom.kind}, parameter ${idiom.param})`;
+            const head = `CALLTREE root ${path.join(".")} in ${sf.fileName}:${fn.fn!.getStart(sf)} (${idiom.convert ? "convert" : "default"}, parameter ${idiom.param})`;
             const why = walk.open(fn.fn!);
             if (why === null) accepted++;
             else refused++;
@@ -1452,5 +1493,5 @@ export function reportCallTrees(files: readonly ts.SourceFile[], write: (line: s
     };
     visit(from);
   }
-  write(`CALLTREE files ${runs.length} accepted ${accepted} refused ${refused} startup_ms ${(t1 - t0).toFixed(0)} walk_ms ${walked.toFixed(0)} walk_steps ${[...walks.values()].map((w) => w.steps).join(",")}`);
+  write(`CALLTREE files ${runs.length} accepted ${accepted} refused ${refused} startup_ms ${(t1 - t0).toFixed(0)} walk_ms ${walked.toFixed(0)} walk_steps ${[...walks.values()].map((w) => w.steps).join(",")} walk_facts ${[...walks.values()].map((w) => w.facts).join(",")}`);
 }
