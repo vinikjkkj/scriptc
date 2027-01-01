@@ -4,9 +4,9 @@ import { spawn, spawnSync } from 'node:child_process'
 const [reps, ...bins] = process.argv.slice(2), TREE = process.env.TREE
 const now = () => Number(process.hrtime.bigint())
 const script = (bin) => `BEGIN { printf("READY\\n"); }
-uprobe:${bin}:scr_collect_cycles_idle { @in[tid] = 1; printf("E %lld T\\n", nsecs); }
+uprobe:${bin}:scr_collect_cycles_idle { @in[tid] = 1; @h[nsecs / 20000000, 0] = count(); }
 uretprobe:${bin}:scr_collect_cycles_idle { delete(@in[tid]); }
-uprobe:${bin}:scr_collect_cycles { printf("E %lld %s\\n", nsecs, @in[tid] ? "I" : "R"); }`
+uprobe:${bin}:scr_collect_cycles { @h[nsecs / 20000000, @in[tid] ? 1 : 2] = count(); }`
 for (const spec of bins) {
   const label = spec.slice(0, spec.indexOf(':')), bin = spec.slice(spec.indexOf(':') + 1)
   for (let rep = 0; rep < Number(reps); rep++) for (const pace of rep % 2 ? ['40', '64'] : ['64', '40']) {
@@ -20,7 +20,7 @@ for (const spec of bins) {
         const l = buf.split('\n'); buf = l.pop()
         for (const x of l) {
           if (x === 'READY') ok()
-          else if (x.startsWith('E ')) { const [, t, k] = x.split(' '); events.push([Number(t), k]) }
+          else if (x.startsWith('@h[')) { const m = /^@h\[(\d+), (\d)\]: (\d+)/.exec(x); if (m) events.push([Number(m[1]) * 2e7, 'TIR'[Number(m[2])], Number(m[3])]) }
           else if (x) err += x + '\n'
         }
       })
@@ -43,13 +43,13 @@ for (const spec of bins) {
     spawnSync('sudo', ['pkill', '-INT', '-x', 'bpftrace'])
     await closed
     const by = {}
-    for (const [t, k] of events) {
+    for (const [t, k, n] of events.sort((x, y) => x[0] - y[0])) {
       let s = 'setup'
       for (const m of marks) { if (m.t > t) break; s = m.w === 'begin' ? m.ph : `after_${m.ph}` }
-      ;(by[s] ??= { T: 0, I: 0, R: 0 })[k]++
+      ;(by[s] ??= { T: 0, I: 0, R: 0 })[k] += n
     }
     const lost = /Lost (\d+) events/.exec(err)
-    console.log(`PASSRUN ${label} pace=${pace} rep=${rep} exit=${code} lost=${lost ? lost[1] : 0} events=${events.length} ${['setup', 'send_1to1', 'recv_1to1', 'send_group', 'recv_group'].map((s) => `${s}:turns=${by[s]?.T ?? 0},idle=${by[s]?.I ?? 0},other=${by[s]?.R ?? 0}`).join(' ')}`)
+    console.log(`PASSRUN ${label} pace=${pace} rep=${rep} exit=${code} lost=${lost ? lost[1] : 0} total=${['T', 'I', 'R'].map((k) => `${k}:${events.filter((e) => e[1] === k).reduce((a, e) => a + e[2], 0)}`).join(',')} marks=${marks.length} ${['setup', 'send_1to1', 'recv_1to1', 'send_group', 'recv_group'].map((s) => `${s}:turns=${by[s]?.T ?? 0},idle=${by[s]?.I ?? 0},other=${by[s]?.R ?? 0}`).join(' ')}`)
     if (!events.length) console.log(`PASSERR ${err.slice(-1500)}`)
   }
 }

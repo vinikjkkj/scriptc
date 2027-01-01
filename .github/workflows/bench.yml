@@ -321,10 +321,16 @@ jobs:
           b=$(realpath ../kept/base/zapo-rest-mysql-c.bin); c=$(realpath ../kept/cand/zapo-rest-mysql-c.bin); b2=$(realpath ../kept/base/base2.bin)
           chmod +x "$b" "$b2" "$c"; sha256sum "$b" "$b2" "$c"
           export RR_SLOW=60
-          $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$BENCH_WORK/result" --reps 1 --ir "base:$b" "cand:$c"
-          $BENCH_NODE "$BENCH_DIR/harness/report.mjs" "$BENCH_WORK/result" --top 100000 > report.txt
+          $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$BENCH_WORK/result" --reps 1 --ir "base:$b" "base2:$b2" "cand:$c"
+          cp "$BENCH_WORK/result/results.json" first.json; $BENCH_NODE "$BENCH_DIR/harness/report.mjs" "$BENCH_WORK/result" --top 100000 > report.txt
+          $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$BENCH_WORK/result2" --reps 1 --ir "base:$b" "base2:$b2" "cand:$c"
+          $BENCH_NODE "$BENCH_DIR/harness/report.mjs" "$BENCH_WORK/result2" --top 100000 > report2.txt
+          grep -E "^-- callgrind" report2.txt | sed "s/^/SECOND /"
+          awk '/^-- callgrind/{arm=$3} /\| scr_collect_cycles/{print "COLL2 " arm " " $0}' report2.txt
+          awk '/delta cand - base/{p=1} p' report.txt | sed -n '1,40p' | sed "s/^/DELTA1 /"
+          awk '/delta cand - base/{p=1} p' report2.txt | sed -n '1,40p' | sed "s/^/DELTA2 /"
           grep -E "^-- callgrind" report.txt
-          awk '/^-- callgrind/{arm=$3} /scr_cyc|scr_collect|_trace|_visit|scr_roots|mark_gray|scan_black|collect_white/{print "COLL " arm " " $0}' report.txt | head -300
+          awk '/^-- callgrind/{arm=$3} /scr_cyc|scr_collect|_trace|_visit|scr_roots|mark_gray|scan_black|collect_white/{print "COLL " arm " " $0}' report.txt > coll.txt; sed -n '1,300p' coll.txt
 
   passes:
     name: redis passes
@@ -415,7 +421,7 @@ jobs:
           set -o pipefail
           sudo apt-get update -q && sudo apt-get install -y -q bpftrace
           d=$(realpath ../kept/default/base/messaging-redis-c.bin); f=$(realpath ../kept/fifty/cand/messaging-redis-c.bin); chmod +x "$d" "$f"
-          for x in "$d" "$f"; do sha256sum "$x"; nm "$x" | grep -E " scr_collect_cycles(_idle)?$"; done
+          for x in "$d" "$f"; do sha256sum "$x"; nm "$x" | grep -E " scr_collect_cycles(_idle)?$"; objdump -d --no-show-raw-insn "$x" | awk '/^[0-9a-f]+ </{fn=$2} /(call|jmp).*<scr_collect_cycles(_idle)?>$/{print "CALLER " fn " " $0}'; done
           . tests/bench/harness/env.sh
           bash tests/bench/harness/mkbench.sh redis messaging
           node tests/bench/harness/passes.mjs 3 "default:$d" "fifty:$f"
