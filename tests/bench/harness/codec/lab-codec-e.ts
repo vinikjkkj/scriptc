@@ -512,6 +512,30 @@ function lookups(n: number): number {
   }
   return c
 }
+// cost of one stand-in lookup, asked for by the environment; the control loop picks the same object and name and asks nothing
+function emptyLookups(n: number): number {
+  let c = 0
+  for (let i = 0; i < n; ++i) {
+    const k = i % 7
+    const o: any = k === 0 ? g0 : k === 1 ? g1 : k === 2 ? g2 : k === 3 ? g3 : k === 4 ? g4 : k === 5 ? g5 : g6
+    if (o !== GN[i % 16]) c++
+  }
+  return c
+}
+function lookupNs(): void {
+  const calls = 20000
+  for (let round = 0; round < 3; ++round) {
+    let a = 0
+    const t0 = performance.now()
+    for (let i = 0; i < calls; ++i) a += lookups(DECODE_LOOKUPS)
+    const t1 = performance.now()
+    let b = 0
+    for (let i = 0; i < calls; ++i) b += emptyLookups(DECODE_LOOKUPS)
+    const t2 = performance.now()
+    const n = calls * DECODE_LOOKUPS
+    console.error(`LABLOOKNS round=${round} lookups=${n} full_ns=${((t1 - t0) * 1e6) / n} empty_ns=${((t2 - t1) * 1e6) / n} hits=${a} empty_hits=${b}`)
+  }
+}
 function holdGuard(): void {
   const R: any = proto.RecordStructure as any
   const S: any = (proto as any).SessionStructure
@@ -520,6 +544,7 @@ function holdGuard(): void {
   wantDec = lookups(DECODE_LOOKUPS)
   wantEnc = lookups(ENCODE_LOOKUPS)
   console.error(`LABLOOKUPS decode=${DECODE_LOOKUPS} encode=${ENCODE_LOOKUPS} found=${wantDec}/${wantEnc}`)
+  if (process.env['LABLOOKNS'] === '1') lookupNs()
 }
 export function labInstall(): void {
   if (holder !== null) return

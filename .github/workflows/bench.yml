@@ -138,7 +138,8 @@ jobs:
             [ $arm = e ] && [ $kind = replace ] && continue
             $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$STORE"
             p=0; r=0; c=1; [ $kind = plant ] && p=1; [ $kind = replace ] && { r=1; c=0; }
-            (cd "$TREE" && LABCODEC_CHECK=$c LABCODEC_PLANT=$p LABCODEC_REPLACE=$r ZAPO_BENCH_STORE=$STORE ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=500 ZAPO_BENCH_SCENARIOS=send_1to1,recv_1to1 "$BENCH_WORK/bin/$arm.bin" > "$BENCH_WORK/$arm-$kind.out" 2> "$BENCH_WORK/$arm-$kind.err") || echo "$kind run exit $?"
+            (cd "$TREE" && LABLOOKNS=$([ $kind = check ] && echo 1 || echo 0) LABCODEC_CHECK=$c LABCODEC_PLANT=$p LABCODEC_REPLACE=$r ZAPO_BENCH_STORE=$STORE ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=500 ZAPO_BENCH_SCENARIOS=send_1to1,recv_1to1 "$BENCH_WORK/bin/$arm.bin" > "$BENCH_WORK/$arm-$kind.out" 2> "$BENCH_WORK/$arm-$kind.err") || echo "$kind run exit $?"
+            [ $kind = check ] && grep -a '^LABLOOKNS' "$BENCH_WORK/$arm-$kind.err" | sed "s/^/$STORE $arm /"
             echo "CODECCHECK $STORE $arm $kind $(grep -a '^LABCODEC . enc' "$BENCH_WORK/$arm-$kind.err" | tail -1) mismatch_lines=$(grep -ac 'LABCODEC MISMATCH' "$BENCH_WORK/$arm-$kind.err") $(grep -a -m1 '^LABGUARD' "$BENCH_WORK/$arm-$kind.err") $(grep -a -m1 '^LABLOOKUPS' "$BENCH_WORK/$arm-$kind.err") err=$(grep -a -m1 'Error' "$BENCH_WORK/$arm-$kind.err" | cut -c1-200)"
           done
         done
