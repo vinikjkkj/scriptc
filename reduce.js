@@ -102,7 +102,7 @@ const apply = (s, c) => s.slice(0, c.a) + c.rep + s.slice(c.b)
     }
   }
   console.log(`REDUCE ${progressed ? 'TIME LIMIT' : 'fixed point'} ${src.length} bytes, ${src.split('\n').length} lines`)
-  console.log(format(src).split('\n').slice(0, 150).map((l) => 'LINE ' + l.slice(0, 200)).join('\n'))
+  for (let q = 0; q < src.length && q < 6000; q += 150) console.log('TEXT ' + JSON.stringify(src.slice(q, q + 150)))
   await detail(src)
   for (const [name, opt] of [['C', {}], ['llvm', { backend: 'llvm' }], ['C no --provenance-sources', { flags: [] }], ['C sanitized', { flags: ['--provenance-sources', '--sanitize'] }]]) {
     const r = await test(9, src, MAIN, { ...opt, why: true, needNode: false })

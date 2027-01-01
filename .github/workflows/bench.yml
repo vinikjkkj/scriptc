@@ -1,5 +1,5 @@
 name: bench
-run-name: shapes of the start-up crash
+run-name: reduce the start-up crash
 on:
   workflow_dispatch:
     inputs:
@@ -9,9 +9,9 @@ on:
 permissions:
   contents: read
 jobs:
-  shapes:
+  reduce:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,4 +27,7 @@ jobs:
         with:
           node-version-file: wt/.node-version
       - run: cd wt && pnpm install --frozen-lockfile && pnpm build
-      - run: bash lab/variants.sh wt
+      - run: sudo apt-get update -q && sudo apt-get install -y -q gdb
+      - run: |
+          printf '{ "compilerOptions": { "target": "ES2020", "module": "CommonJS", "moduleResolution": "Node", "strict": true, "lib": ["ES2020", "dom"] } }\n' > lab/lab/codecprobe/tsconfig.json
+          node lab/reduce.js wt lab/lab/codecprobe
