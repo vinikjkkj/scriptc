@@ -47,7 +47,7 @@ case "$step" in
     mkdir -p "$BENCH_WORK/out/base2"; cp "$BENCH_WORK/out/cand/$bin" "$BENCH_WORK/out/base2/$bin"; chmod +x "$BENCH_WORK/out/cand/$bin" "$BENCH_WORK/out/base2/$bin"
     # LAB: the kept plain binary of main, four arms by environment: base and base2 are the A/A
     bx=$BENCH_WORK/out/cand/$bin; chmod +x "$bx"; w=$BENCH_WORK/out/arms; mkdir -p "$w"
-    for a in base:64 base2:64 p32:32 p16:16; do printf '#!/bin/sh\nSCR_CYCLE_IDLE_PACE=%s exec "%s" "$@"\n' "${a#*:}" "$bx" > "$w/${a%%:*}"; chmod +x "$w/${a%%:*}"; arms+=("${a%%:*}:$w/${a%%:*}"); done
+    for a in base:64 base2:64 p48:48 p40:40; do printf '#!/bin/sh\nSCR_CYCLE_IDLE_PACE=%s exec "%s" "$@"\n' "${a#*:}" "$bx" > "$w/${a%%:*}"; chmod +x "$w/${a%%:*}"; arms+=("${a%%:*}:$w/${a%%:*}"); done
     $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" "${sizes//+/,}" "$MARG_PAIRS" "$store" "${arms[@]}" | tee -a "$BENCH_WORK/marg-$MARG_JOB.txt" ;;
   ledger)
     store=${program#messaging-}; x=$BENCH_WORK/out/cand/$bin; chmod +x "$x"

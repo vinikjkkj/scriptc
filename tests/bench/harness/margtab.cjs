@@ -36,7 +36,7 @@ for (const [phase, byArm] of Object.entries(runs)) {
     const h = (tOf(d.length - 1) * sd(d)) / Math.sqrt(d.length)
     console.log(`MARGNODE ${phase} ${arm === 'base' ? 'main' : 'main2'} median us/msg ours=${ours.toFixed(0)} node=${node.toFixed(0)} ratio=${(ours / node).toFixed(2)} excess mean=${mean(d).toFixed(0)} CI95 [${(mean(d) - h).toFixed(0)}, ${(mean(d) + h).toFixed(0)}] pairs=${d.length}`)
   }
-  for (const other of ['base2', 'p32', 'p16']) {
+  for (const other of ['base2', 'p48', 'p40']) {
   if (!marg.base || !marg[other]) continue
   const pairs = Object.keys(marg.base).filter((r) => r in marg[other])
   if (pairs.length < 2) { console.log(`MARGTAB ${phase} fewer than 2 pairs`); continue }
