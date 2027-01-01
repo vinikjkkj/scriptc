@@ -412,6 +412,8 @@ const ROWS: readonly string[] = [
   "handover", // a codec passes its writer or reader to a nested codec: the callee is tested against the pinned one before the call
 ];
 
+const WALK_LIMIT = 30_000_000;
+
 class Flow {
   readonly has = new Set<Ob>();
   readonly to = new Set<Flow>();
@@ -421,6 +423,8 @@ class Flow {
 class Ob {
   why: string | null = null;
   accessor = false;
+  /** Read or written under a key that is not a literal. */
+  computed = false;
   readonly slots = new Map<string, Flow>();
   readonly protos = new Set<Ob>();
   any: Flow | null = null;
@@ -441,6 +445,9 @@ interface Codec {
   readonly ctor: ts.Expression;
   /** The property name the function is assigned to (`x.<as> = function`). */
   readonly as: string;
+  /** `p instanceof C || (p = C.create(p))`, not `p || (p = ...)`. */
+  readonly convert: boolean;
+  readonly node: ts.Node;
 }
 
 interface Frame {
@@ -453,8 +460,9 @@ interface Frame {
   readonly codec: Codec | null;
   readonly depth: number;
   readonly made: Map<ts.Node, Ob>;
-  args: Ob | null;
-  ctor: Flow | null;
+  /** What a converting codec was handed, before the conversion. */
+  readonly incoming: Flow;
+  fn: ts.Node | null;
 }
 
 interface Args {
@@ -494,7 +502,7 @@ function codecOf(fn: Fn): Codec | null {
           };
           find(right.right);
         } else if (ts.isBinaryExpression(left) && left.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword) ctor = left.right;
-        if (param >= 0 && ctor !== null) out = { param, paramName, ctor, as };
+        if (param >= 0 && ctor !== null) out = { param, paramName, ctor, as, convert: !ts.isIdentifier(left), node: n };
       }
     }
     ts.forEachChild(n, visit);
@@ -504,7 +512,8 @@ function codecOf(fn: Fn): Codec | null {
 }
 
 class Walk {
-  private readonly queue: (() => void)[] = [];
+  private queue: (() => void)[] = [];
+  steps = 0;
   private readonly outside = new Ob("builtin", null, null, "outside");
   private readonly out = new Flow();
   private readonly nothing = new Flow();
@@ -513,6 +522,10 @@ class Walk {
   readonly byNode = new Map<ts.Node, Frame[]>();
   private readonly factories = new Map<ts.Node, boolean>();
   private readonly ids = new Map<object, number>();
+  private traced = 0;
+  private readonly sinks = new Map<string, Flow>();
+  private readonly objects: Ob[] = [];
+  private readonly every: Frame[] = [];
   /** A construct that makes every verdict of the file false. */
   broken: string | null = null;
 
@@ -520,18 +533,24 @@ class Walk {
     private readonly sf: ts.SourceFile,
     private readonly without: string,
   ) {
+    const began = performance.now();
     this.out.has.add(this.outside);
     const top = this.frame(null, null, 0);
     this.add(top.self, this.outside);
     this.declare(sf, top);
     for (const s of sf.statements) this.statement(s, top);
-    for (let i = 0; i < this.queue.length; i++) {
-      this.queue[i]!();
-      if (i >= 100_000) {
-        this.queue.splice(0, i + 1);
-        i = -1;
+    // First in, first out, a generation at a time.
+    while (this.queue.length > 0 && this.steps < WALK_LIMIT) {
+      const now = this.queue;
+      this.queue = [];
+      for (const task of now) task();
+      this.steps += now.length;
+      if (process.env["SCRIPTC_CALLTREE_TRACE"] !== undefined && this.steps > this.traced + 1_000_000) {
+        this.traced = this.steps;
+        process.stderr.write(`walk steps ${this.steps} queued ${this.queue.length} objects ${this.objects.length} frames ${this.every.length} ms ${(performance.now() - began).toFixed(0)}\n`);
       }
     }
+    if (this.queue.length > 0) this.broken = `not settled after ${this.steps} steps`;
   }
 
   private row(name: string): boolean {
@@ -579,6 +598,12 @@ class Walk {
   }
 
   /* ---- objects ---- */
+
+  private ob(kind: "object" | "function", node: ts.Node, env: Frame | null, name: string): Ob {
+    const o = new Ob(kind, node, env, name);
+    this.objects.push(o);
+    return o;
+  }
 
   private slot(o: Ob, name: string): Flow {
     if (o === this.outside) return this.out;
@@ -632,8 +657,11 @@ class Walk {
   }
 
   private sink(why: string): Flow {
-    const f = new Flow();
-    this.watch(f, (o) => this.escape(o, why));
+    let f = this.sinks.get(why);
+    if (f === undefined) {
+      this.sinks.set(why, (f = new Flow()));
+      this.watch(f, (o) => this.escape(o, why));
+    }
     return f;
   }
 
@@ -643,16 +671,16 @@ class Walk {
 
   private make(n: ts.Node, frame: Frame, name: string): Ob {
     let o = frame.made.get(n);
-    if (o === undefined) frame.made.set(n, (o = new Ob("object", n, frame, `${name}@${this.at(n)}`)));
+    if (o === undefined) frame.made.set(n, (o = this.ob("object", n, frame, `${name}@${this.at(n)}`)));
     return o;
   }
 
   private closure(n: Fn, frame: Frame): Ob {
     let o = frame.made.get(n);
     if (o === undefined) {
-      frame.made.set(n, (o = new Ob("function", n, frame, `function@${this.at(n)}`)));
+      frame.made.set(n, (o = this.ob("function", n, frame, `function@${this.at(n)}`)));
       if (!ts.isArrowFunction(n)) {
-        const proto = new Ob("object", n, frame, `prototype@${this.at(n)}`);
+        const proto = this.ob("object", n, frame, `prototype@${this.at(n)}`);
         this.add(this.slot(proto, "constructor"), o);
         this.add(this.slot(o, "prototype"), proto);
       }
@@ -663,7 +691,9 @@ class Walk {
   /* ---- functions ---- */
 
   private frame(parent: Frame | null, codec: Codec | null, depth: number): Frame {
-    return { parent, vars: new Map(), self: new Flow(), ret: new Flow(), own: new Flow(), codec, depth, made: new Map(), args: null, ctor: null };
+    const f: Frame = { parent, vars: new Map(), self: new Flow(), ret: new Flow(), own: new Flow(), codec, depth, made: new Map(), incoming: new Flow(), fn: null };
+    this.every?.push(f);
+    return f;
   }
 
   private factory(fn: Fn): boolean {
@@ -712,6 +742,7 @@ class Walk {
     let frame = all.get(key);
     if (frame !== undefined) return frame;
     all.set(key, (frame = this.frame(env, codecOf(fn), env.depth + (key === "" ? 0 : 1))));
+    frame.fn = fn;
     let list = this.byNode.get(fn);
     if (list === undefined) this.byNode.set(fn, (list = []));
     list.push(frame);
@@ -765,8 +796,11 @@ class Walk {
         this.add(v, rest);
         return;
       }
-      if (args.fixed[i] !== undefined) this.edge(args.fixed[i]!, v);
-      if (args.rest !== null) this.edge(args.rest, v);
+      const to = frame.codec !== null && frame.codec.convert && i === frame.codec.param ? [v, frame.incoming] : [v];
+      for (const into of to) {
+        if (args.fixed[i] !== undefined) this.edge(args.fixed[i]!, into);
+        if (args.rest !== null) this.edge(args.rest, into);
+      }
     });
     const list = frame.vars.get("arguments");
     if (list !== undefined) {
@@ -790,7 +824,7 @@ class Walk {
     if (name === "eval") this.broken = `eval at ${site === null ? 0 : this.at(site)}`;
     if (call === null) return unknown();
     if (name === "Object.create" && a !== undefined && this.row("object-create")) {
-      const o = new Ob("object", call, null, `Object.create@${this.at(call)}.${this.id(a)}`);
+      const o = this.ob("object", call, null, `Object.create@${this.at(call)}.${this.id(a)}`);
       this.watch(a, (p) => this.inherit(o, p));
       if (b !== undefined) this.drop(b, "a property table", call);
       this.add(result, o);
@@ -821,6 +855,7 @@ class Walk {
 
   /* ---- syntax ---- */
 
+  private readonly mentioned = new Map<ts.Node, Set<string>>();
   private readonly scratch: Frame = this.frame(null, null, 0);
 
   private lookup(frame: Frame, name: string): Flow | null {
@@ -956,7 +991,10 @@ class Walk {
       this.add(result, this.outside);
       return result;
     }
-    this.watch(target, (o) => this.edge(name === null ? this.any(o) : this.slot(o, name), result));
+    this.watch(target, (o) => {
+      if (name === null) o.computed = true;
+      this.edge(name === null ? this.any(o) : this.slot(o, name), result);
+    });
     return result;
   }
 
@@ -981,7 +1019,7 @@ class Walk {
         this.invoke(this.outside, this.nothing, args, result, x, false);
         return;
       }
-      const o = new Ob("object", x, frame, `new@${this.at(x)}.${this.id(f)}`);
+      const o = this.ob("object", x, frame, `new@${this.at(x)}.${this.id(f)}`);
       this.watch(this.slot(f, "prototype"), (p) => this.inherit(o, p));
       this.add(result, o);
       this.invoke(f, this.one(o), args, result, x, false);
@@ -1050,7 +1088,10 @@ class Walk {
       }
       this.watch(target, (o) => {
         if (o === this.outside) this.drop(v, "stored on an outside object", x);
-        else this.edge(v, name === null ? this.star(o) : this.slot(o, name));
+        else {
+          if (name === null) o.computed = true;
+          this.edge(v, name === null ? this.star(o) : this.slot(o, name));
+        }
       });
       return;
     }
@@ -1061,6 +1102,23 @@ class Walk {
   private binary(x: ts.BinaryExpression, frame: Frame): Flow {
     const op = x.operatorToken.kind;
     const K = ts.SyntaxKind;
+    const codec = frame.codec;
+    if (codec !== null && codec.convert && x === codec.node) {
+      this.value(x.left, frame);
+      const assign = strip(x.right) as ts.BinaryExpression;
+      const made = frame.vars.get(codec.paramName)!;
+      // On this branch the parameter is no instance of the constructor.
+      const before = new Flow();
+      const ctor = this.value(codec.ctor, frame);
+      this.watch(frame.incoming, (o) => {
+        if (!instanceOf(o, ctor)) this.add(before, o);
+      });
+      frame.vars.set(codec.paramName, before);
+      const value = this.value(assign.right, frame);
+      frame.vars.set(codec.paramName, made);
+      this.edge(value, made);
+      return made;
+    }
     const right = this.value(x.right, frame);
     if (op === K.EqualsToken || op === K.BarBarEqualsToken || op === K.AmpersandAmpersandEqualsToken || op === K.QuestionQuestionEqualsToken) {
       this.write(x.left, right, frame);
@@ -1143,7 +1201,7 @@ class Walk {
       this.value(last.left, frame);
       last = strip(last.right);
     }
-    const own = frame.codec !== null && ts.isIdentifier(last) && last.text === frame.codec.paramName && this.row("idiom-return");
+    const own = frame.codec !== null && !frame.codec.convert && ts.isIdentifier(last) && last.text === frame.codec.paramName && this.row("idiom-return");
     this.edge(this.value(last, frame), own ? frame.own : frame.ret);
   }
 
@@ -1169,8 +1227,9 @@ class Walk {
     const codec = frames[0]?.codec;
     if (codec === undefined || codec === null) return "the codec is not reached by the walk";
     const todo: Ob[] = [];
+    for (const frame of frames) todo.push(...(frame.vars.get(codec.paramName)?.has ?? []));
+    const held = todo.length;
     for (const frame of frames) {
-      todo.push(...(frame.vars.get(codec.paramName)?.has ?? []));
       const ctor = codec.ctor;
       const parts: string[] = [];
       let head: ts.Expression = ctor;
@@ -1183,6 +1242,8 @@ class Walk {
       for (const p of parts) at = at.flatMap((o) => [...(o.slots.get(p)?.has ?? [])]);
       todo.push(...at);
     }
+    const ctors = new Set(todo.slice(held));
+    const instances = new Set(todo.slice(0, held).filter((o) => o !== this.outside && !ctors.has(o)));
     const seen = new Set<Ob>([this.outside]);
     let found = 0;
     for (let i = 0; i < todo.length; i++) {
@@ -1192,11 +1253,58 @@ class Walk {
       found++;
       if (o.why !== null) return `${o.name}: ${o.why}`;
       if (o.accessor) return `${o.name} has an accessor`;
+      if (o.computed) return `${o.name}: read or written under a computed key`;
       todo.push(...o.protos);
       if (o.kind === "function") todo.push(...(o.slots.get("prototype")?.has ?? []), ...(o.slots.get("create")?.has ?? []));
     }
-    return found === 0 ? "no object of the file was found for the parameter" : null;
+    return found === 0 ? "no object of the file was found for the parameter" : this.kept(instances, ctors);
   }
+
+  /** Why a writer or reader may outlive the call inside the file itself; a
+   * slot of its own constructor is the shared writer's home. */
+  private kept(instances: ReadonlySet<Ob>, ctors: ReadonlySet<Ob>): string | null {
+    for (const holder of this.objects) {
+      if (ctors.has(holder)) continue;
+      for (const [name, f] of holder.slots) for (const o of f.has) if (instances.has(o)) return `${o.name}: kept in slot "${name}" of ${holder.name}`;
+      for (const o of holder.star?.has ?? []) if (instances.has(o)) return `${o.name}: kept in ${holder.name}`;
+    }
+    for (const frame of this.every) {
+      for (const name of this.outliving(frame)) {
+        for (const o of frame.vars.get(name)?.has ?? []) if (instances.has(o)) return `${o.name}: kept in variable "${name}" at ${frame.fn === null ? 0 : this.at(frame.fn)}`;
+      }
+    }
+    return null;
+  }
+
+  /** The variables of a frame that live after it returns: all of the file's
+   * top level, and those a nested function mentions. */
+  private outliving(frame: Frame): Iterable<string> {
+    const fn = frame.fn as Fn | null;
+    if (fn === null) return frame.vars.keys();
+    let names = this.mentioned.get(fn);
+    if (names === undefined) {
+      const found = new Set<string>();
+      const visit = (n: ts.Node, inside: boolean): void => {
+        if (inside && ts.isIdentifier(n) && frame.vars.has(n.text)) found.add(n.text);
+        ts.forEachChild(n, (c) => visit(c, inside || isFnNode(c)));
+      };
+      if (fn.body !== undefined) visit(fn.body, false);
+      this.mentioned.set(fn, (names = found));
+    }
+    return names;
+  }
+}
+
+/** Whether `o` is known to inherit one of the constructors' prototypes. */
+function instanceOf(o: Ob, ctors: Flow): boolean {
+  const wanted = new Set<Ob>();
+  for (const c of ctors.has) for (const p of c.slots.get("prototype")?.has ?? []) wanted.add(p);
+  const todo = [...o.protos];
+  for (let i = 0; i < todo.length && i < 32; i++) {
+    if (wanted.has(todo[i]!)) return true;
+    todo.push(...todo[i]!.protos);
+  }
+  return false;
 }
 
 interface Idiom {
@@ -1334,5 +1442,5 @@ export function reportCallTrees(files: readonly ts.SourceFile[], write: (line: s
     };
     visit(from);
   }
-  write(`CALLTREE files ${runs.length} accepted ${accepted} refused ${refused} startup_ms ${(t1 - t0).toFixed(0)} walk_ms ${walked.toFixed(0)}`);
+  write(`CALLTREE files ${runs.length} accepted ${accepted} refused ${refused} startup_ms ${(t1 - t0).toFixed(0)} walk_ms ${walked.toFixed(0)} walk_steps ${[...walks.values()].map((w) => w.steps).join(",")}`);
 }

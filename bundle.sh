@@ -11,8 +11,9 @@ import { waproto as proto } from './spec/proto'
 console.log(proto.RecordStructure.encode({}).finish().length, proto.RecordStructure.decode(new Uint8Array(0)))
 console.log(proto.SenderKeyRecordStructure.encode({}).finish().length, proto.SenderKeyRecordStructure.decode(new Uint8Array(0)))
 TS
-SCRIPTC_CALLTREE=report timeout 900 node --max-old-space-size=12288 "$cli" build main.ts --provenance-sources --backend c -o a.bin > b.log 2>&1; echo "build rc=$?"
+SCRIPTC_CALLTREE_TRACE=1 SCRIPTC_CALLTREE=report timeout 600 node --max-old-space-size=12288 "$cli" build main.ts --provenance-sources --backend c -o a.bin > b.log 2>&1; echo "build rc=$?"
 timeout 900 node --max-old-space-size=12288 "$cli" build main.ts --provenance-sources --backend c -o off.bin > off.log 2>&1; echo "report off: build rc=$? $(grep -a -m1 -o 'error SC.*' off.log | cut -c1-120)"
+grep -a '^walk steps' b.log | tail -12
 grep -a -m40 '^CALLTREE' b.log | cut -c1-1200
 for w in idiom-return handover; do SCRIPTC_CALLTREE=report SCRIPTC_CALLTREE_WITHOUT=$w timeout 900 node --max-old-space-size=12288 "$cli" build main.ts --provenance-sources --backend c -o w.bin 2>&1 | grep -a '^CALLTREE' | sed "s/^/WITHOUT $w /" | cut -c1-600; done
 grep -a -m6 "error\|Error" b.log | cut -c1-300
