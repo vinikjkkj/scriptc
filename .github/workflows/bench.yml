@@ -467,124 +467,41 @@ jobs:
           retention-days: 14
 
   ledger:
-    name: ledger ${{ matrix.program }}
+    name: reledger ${{ matrix.program }}
     needs: [plan]
+    if: ${{ inputs.split != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: read
       actions: read
-    if: ${{ inputs.split != '' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    services:
-      redis:
-        image: redis:8
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
-          MYSQL_DATABASE: zapo_test
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: x
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-    env:
-      BENCH_WORK: ${{ github.workspace }}/bench-work
-      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
-      NODE_HEAP_MB: ${{ inputs.node_heap_mb }}
     steps:
-      - name: Record the runner hardware
-        run: lscpu | grep -E 'Model name|^CPU\(s\)' || true; free -m | sed -n 1,2p
       - uses: actions/checkout@v4
         with:
-          path: benchsrc
-          sparse-checkout: |
-            tests/bench
-            tests/driver-rigs
-            tests/perf/clientbench/transport
-            tests/perf/dyncensus
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.target }}
-          path: wt
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: wt/.node-version
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/scriptc/provenance
-          key: provenance-bench-${{ hashFiles('benchsrc/tests/bench/app/package-lock.json') }}
-      - name: Fetch the zapo tree and the app dependencies
-        working-directory: benchsrc
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: bash tests/bench/harness/fetch-tree.sh
-      - name: Tools (perf)
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
-          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          sparse-checkout: tests/bench/harness
       - uses: actions/download-artifact@v4
         with:
-          name: split-${{ matrix.program }}-cand-bin
-          run-id: 53049906862
+          name: split-${{ matrix.program }}-ledger
+          path: lg
+          run-id: 53057623478
           github-token: ${{ github.token }}
-          path: bench-work/out/cand
       - uses: actions/download-artifact@v4
         with:
           name: split-${{ matrix.program }}-cand-c
+          path: kept
           run-id: 53049906862
           github-token: ${{ github.token }}
-          path: bench-work/c
-      - uses: actions/download-artifact@v4
-        with:
-          name: split-${{ matrix.program }}-cand-log
-          run-id: 53049906862
-          github-token: ${{ github.token }}
-          path: bench-work/log
-      - name: Burst ledger
-        working-directory: benchsrc
-        env:
-          WT_DIR: ${{ github.workspace }}/wt
-          BACKEND: ${{ inputs.backend }}
-          EXTRA_ENV: ${{ inputs.extra_env }}
+      - name: Ledger again
         run: |
           set -o pipefail
-          bash tests/bench/harness/split.sh ledger "${{ matrix.program }}"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: split-${{ matrix.program }}-ledger
-          path: |
-            bench-work/ledger.txt
-            bench-work/modmap.txt
-            bench-work/perf/*/*.script.gz
-          if-no-files-found: ignore
-          retention-days: 14
+          mkdir -p c && tar -C c -xzf kept/c-cand.tar.gz
+          for ph in send_1to1 send_group recv_1to1 recv_group; do
+            python3 tests/bench/harness/ledger.py "lg/perf/$ph" lg/modmap.txt c 200 burst 2000 5000 | sed "s/^/$ph /"
+          done
 
   table:
     name: MARGTAB ${{ matrix.program }}
