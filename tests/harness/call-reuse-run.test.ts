@@ -17,6 +17,10 @@ class Def {
   }
 }
 let effects = 0;
+// every value through here is untyped to the compiler, as a server's rows are
+function u(x) {
+  return JSON.parse('[0]').map(function () { return x; })[0];
+}
 function conv(value, encoding, def) {
   if (value === 'boom') throw new Error('boom');
   let type = 253;
@@ -32,8 +36,8 @@ function make(n) {
   const list = [];
   const defs = [];
   for (let i = 0; i < n; i++) {
-    list.push(i % 3 === 0 ? 'abc' : i % 3 === 1 ? 7 : null);
-    defs.push(new Def(253, 0));
+    list.push(u(i % 3 === 0 ? 'abc' : i % 3 === 1 ? 7 : null));
+    defs.push(u(new Def(253, 0)));
   }
   return { list: list, defs: defs };
 }
@@ -76,7 +80,7 @@ function twice(list, defs, n, filled) {
   for (let i = 0; i < n; i++) all[i] = conv(list[i], 'utf8', defs[i]);
   let a = 0;
   for (let k = 0; k < n; k++) a += all[k].type;
-  for (let k = 300; k < n; k++) defs[k] = new Def(8, 0);
+  for (let k = 300; k < n; k++) defs[k] = u(new Def(8, 0));
   for (let i = 0; i < n; i++) all[i] = conv(list[i], 'utf8', defs[i]);
   let b = 0;
   for (let k = 0; k < n; k++) b += all[k].type;
@@ -121,33 +125,33 @@ const row = process.argv[2];
 const m = make(751);
 const list = m.list;
 const defs = m.defs;
-if (row === 'changed') defs[501] = new Def(8, 32);
-if (row === 'replaced') defs[501] = { columnType: 8, flags: 0 };
-if (row === 'frozen') defs[501] = Object.freeze(new Def(8, 0));
+if (row === 'changed') defs[501] = u(new Def(8, 32));
+if (row === 'replaced') defs[501] = u({ columnType: 8, flags: 0 });
+if (row === 'frozen') defs[501] = Object.freeze(u({ columnType: 8, flags: 0 }));
 if (row === 'getter') {
-  defs[501] = { columnType: 253 };
+  defs[501] = u({ columnType: 253 });
   Object.defineProperty(defs[501], 'flags', { get: function () { effects++; return 32; }, enumerable: true });
 }
-if (row === 'proxy') defs[501] = new Proxy(new Def(8, 0), { get: function (t, k) { effects++; return t[k]; } });
+if (row === 'proxy') defs[501] = new Proxy(u({ columnType: 8, flags: 0 }), { get: function (t, k) { effects++; return t[k]; } });
 if (row === 'hole') delete list[501];
 if (row === 'accessor') Object.defineProperty(list, 501, { get: function () { effects++; return 'got'; }, enumerable: true });
-if (row === 'bigint') list[501] = 10n;
-if (row === 'nan') { list[501] = NaN; list[502] = 0; list[503] = -0; list[504] = 0; }
-if (row === 'throw') list[501] = 'boom';
+if (row === 'bigint') list[501] = u(10n);
+if (row === 'nan') { list[501] = u(NaN); list[502] = u(0); list[503] = u(-0); list[504] = u(0); }
+if (row === 'throw') list[501] = u('boom');
 if (row === 'zero') plain(list, defs, 0, 'utf8');
 else if (row === 'one') plain(list, defs, 1, 'utf8');
 else if (row === 'nine') plain(list, defs, 9, 'utf8');
 else if (row === 'ten') plain(list, defs, 10, 'utf8');
 else if (row === 'bound') { plain(list, defs, 751, 'utf8'); plain(list, defs, 100, 'utf8'); plain(list, defs, 760, 'utf8'); }
 else if (row === 'length') { bylength(list, defs, 'utf8'); bylength(list.slice(0, 200), defs, 'latin1'); }
-else if (row === 'members') members({ list: list, opts: { encoding: 'utf8' }, defs: defs }, 751);
+else if (row === 'members') members(u({ list: list, opts: { encoding: 'utf8' }, defs: defs }), 751);
 else if (row === 'membergetter') {
-  const opts = {};
+  const opts = u({});
   Object.defineProperty(opts, 'encoding', { get: function () { effects++; return 'utf8'; }, enumerable: true });
-  members({ list: list, opts: opts, defs: defs }, 751);
-} else if (row === 'memberproxy') members(new Proxy({ list: list, opts: { encoding: 'utf8' }, defs: defs }, { get: function (t, k) { effects++; return t[k]; } }), 751);
+  members(u({ list: list, opts: opts, defs: defs }), 751);
+} else if (row === 'memberproxy') members(new Proxy(u({ list: list, opts: { encoding: 'utf8' }, defs: defs }), { get: function (t, k) { effects++; return t[k]; } }), 751);
 else if (row === 'twice') twice(list, defs, 751, 0);
-else if (row === 'oldobject') twice(list, defs, 751, { type: 1 });
+else if (row === 'oldobject') twice(list, defs, 751, u({ type: 1 }));
 else if (row === 'refused') { destread(list, defs, 751); aliasread(list, defs, 751); destsource(list, defs, 751); destbound(list, defs, 751); bytwo(list, defs, 751); counted(list, defs, 751); }
 else plain(list, defs, 751, 'utf8');
 `;
