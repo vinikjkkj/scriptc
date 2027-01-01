@@ -16,4 +16,6 @@ for arm in base d; do
     if cmp -s /tmp/$arm.node.out /tmp/$arm.$be.out; then echo "PROBE $arm $be SAME"; else echo "PROBE $arm $be DIFF"; head -c 600 /tmp/$arm.$be.out; head -5 /tmp/$arm.$be.err; bad=1; fi
   done
 done
+# the whole bench program with the arm in it: refusals that depend on the rest of the program show only here
+if SCC_CLI=$cli bash "$BENCH_DIR/harness/build.sh" redis llvm "$BENCH_WORK/out/d" plain; then echo "PROBE d bench BUILT"; else echo "PROBE d bench BUILDFAIL"; grep -a 'error SC' "$BENCH_WORK"/out/d/*.log | head -8 | cut -c1-600; bad=1; fi
 exit $bad
