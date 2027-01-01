@@ -470,7 +470,7 @@ const INHERITED = new Set<string>(
 
 function codecOf(fn: Fn): Codec | null {
   const p = fn.parent;
-  if (p === undefined || !ts.isBinaryExpression(p) || p.right !== fn || !ts.isPropertyAccessExpression(p.left)) return null;
+  if (p === undefined || !ts.isBinaryExpression(p) || (p.right as ts.Node) !== (fn as ts.Node) || !ts.isPropertyAccessExpression(p.left)) return null;
   if (fn.body === undefined || !ts.isBlock(fn.body)) return null;
   const first = fn.body.statements[0];
   if (first === undefined) return null;
@@ -908,7 +908,8 @@ class Walk {
     if (ts.isObjectLiteralExpression(x) && this.row("literal")) {
       const o = this.make(x, frame, "literal");
       for (const p of x.properties) {
-        const name = p.name !== undefined && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name) || ts.isNumericLiteral(p.name)) ? p.name.text : null;
+        const key = (p as { name?: ts.Node }).name;
+        const name = key !== undefined && (ts.isIdentifier(key) || ts.isStringLiteral(key) || ts.isNumericLiteral(key)) ? key.text : null;
         if (ts.isPropertyAssignment(p)) {
           const v = this.value(p.initializer, frame);
           if (name === null) this.drop(v, "under a computed name", p);
