@@ -2548,6 +2548,27 @@ static unsigned long long scr_cyc_freed_total = 0;
 static void scr_cyc_freed_report(void) { fprintf(stderr, "cycfreed %llu\n", scr_cyc_freed_total); }
 #endif
 
+/* Both work buffers (the worklist and the white set) keep the size of the largest pass they served. Past KEEP entries each is cut back to it once the
+ * teardowns are done, so a small pass still allocates nothing. realloc down rather than free(): a block glibc mapped is remapped in place, while
+ * free() of it would raise the mmap and trim thresholds to its size for the rest of the process. A shrink that fails keeps the buffer.
+ * KEEP: of 1,808 passes of the redis bench at 50 in flight, 12 put more than 8,192 entries on the worklist, all before the paced traffic, and the memory
+ * store walks 4,800 to 5,800 in a steady pass. */
+#ifndef SCR_CYC_SCRATCH_KEEP
+#define SCR_CYC_SCRATCH_KEEP ((size_t)8192)
+#endif
+
+static __attribute__((noinline, cold, minsize)) void scr_cyc_scratch_cut(void) {
+  void **cut;
+  if (scr_wl_cap > SCR_CYC_SCRATCH_KEEP && (cut = realloc(scr_wl, SCR_CYC_SCRATCH_KEEP * sizeof *cut)) != NULL) {
+    scr_wl = cut;
+    scr_wl_cap = SCR_CYC_SCRATCH_KEEP;
+  }
+  if (scr_white_cap > SCR_CYC_SCRATCH_KEEP && (cut = realloc(scr_white, SCR_CYC_SCRATCH_KEEP * sizeof *cut)) != NULL) {
+    scr_white = cut;
+    scr_white_cap = SCR_CYC_SCRATCH_KEEP;
+  }
+}
+
 void scr_collect_cycles(void) {
   if (scr_cyc_floor == SIZE_MAX || scr_nroots == 0) return; /* SIZE_MAX is the floor of a running pass */
   scr_cyc_floor = SIZE_MAX; /* the release path's inline trigger test cannot fire while a pass runs */
@@ -2602,6 +2623,13 @@ void scr_collect_cycles(void) {
   }
   SCR_CS_PHASE_END(free);
   scr_nwhite = 0;
+#ifdef SCR_CYC_PASS_STAT
+  size_t held = (scr_wl_cap + scr_white_cap) * sizeof(void *);
+#endif
+  scr_cyc_scratch_cut();
+#ifdef SCR_CYC_PASS_STAT /* tests/harness/cycle-scratch.test.ts: the work buffers' bytes when the pass ended and after the cut */
+  fprintf(stderr, "[cycscratch] before=%zu after=%zu\n", held, (scr_wl_cap + scr_white_cap) * sizeof(void *));
+#endif
 
   SCR_CS_PASS_END();
   /* The end of a sweep is the one point in the process where the arena's
