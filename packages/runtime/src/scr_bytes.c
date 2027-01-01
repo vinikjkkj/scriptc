@@ -2006,6 +2006,48 @@ double scr_bytes_write_str(ScrBytes *b, const ScrStr *s, const ScrStr *enc,
   } else {
     budget = remaining;
   }
+  return scr_bytes_put_str(b, s, enc, o, budget);
+}
+
+/* Where buf.<enc>Write(string, offset, length) writes, NaN read as 0. Node has two ladders: lib/buffer.js (`js`: ascii,
+ * latin1, utf8) refuses an offset or a length that does not fit the buffer and writes nothing; the native writers (hex,
+ * base64, base64url, ucs2) refuse a negative index or an offset past the end, and clamp the length to the space left. */
+bool scr_bytes_x_range(const ScrBytes *b, bool js, double offset, double len, bool has_len, size_t *o, size_t *n) {
+  const double cap = (double)b->len;
+  if (js) {
+    static const char off_msg[] = "\"offset\" is outside of buffer bounds";
+    static const char len_msg[] = "\"length\" is outside of buffer bounds";
+    if (offset < 0 || offset > cap) {
+      scr_throw_error_msg_code(SCR_ERR_RANGE, off_msg, sizeof off_msg - 1, "ERR_BUFFER_OUT_OF_BOUNDS");
+      return false;
+    }
+    if (!has_len) len = cap - offset;
+    if (len < 0 || len > cap - offset) {
+      scr_throw_error_msg_code(SCR_ERR_RANGE, len_msg, sizeof len_msg - 1, "ERR_BUFFER_OUT_OF_BOUNDS");
+      return false;
+    }
+  } else {
+    offset = offset != offset ? 0 : trunc(offset);
+    if (offset >= 0 && offset > cap) {
+      static const char off_msg[] = "\"offset\" is outside of buffer bounds";
+      scr_throw_error_msg_code(SCR_ERR_RANGE, off_msg, sizeof off_msg - 1, "ERR_BUFFER_OUT_OF_BOUNDS");
+      return false;
+    }
+    len = !has_len ? cap : len != len ? 0 : trunc(len);
+    if (offset < 0 || len < 0) {
+      static const char index_msg[] = "Index out of range";
+      scr_throw_error_msg_code(SCR_ERR_RANGE, index_msg, sizeof index_msg - 1, "ERR_OUT_OF_RANGE");
+      return false;
+    }
+  }
+  *o = offset != offset ? 0 : (size_t)offset;
+  const size_t room = b->len - *o;
+  *n = len != len ? 0 : len >= (double)room ? room : (size_t)len;
+  return true;
+}
+
+/* The encoded string at `o`, at most `budget` bytes, cut at a unit boundary. The caller has checked o + budget. */
+double scr_bytes_put_str(ScrBytes *b, const ScrStr *s, const ScrStr *enc, size_t o, size_t budget) {
   ScrBytes *encd = scr_bytes_from_str(s, enc);
   size_t k = encd->len < budget ? encd->len : budget;
   if (k < encd->len) {

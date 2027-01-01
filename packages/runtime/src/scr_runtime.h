@@ -11720,6 +11720,8 @@ ScrBytes *scr_bytes_fill_str(ScrBytes *b, const ScrStr *s, const ScrStr *enc,
 double scr_bytes_copy_into(const ScrBytes *src, ScrBytes *dst, double nargs,
                            double ts, double ss, double se);
 ScrBytes *scr_bytes_swap(ScrBytes *b, double width);
+bool scr_bytes_x_range(const ScrBytes *b, bool js, double offset, double len, bool has_len, size_t *o, size_t *n);
+double scr_bytes_put_str(ScrBytes *b, const ScrStr *s, const ScrStr *enc, size_t o, size_t budget);
 double scr_bytes_write_str(ScrBytes *b, const ScrStr *s, const ScrStr *enc,
                            double offset, double len, bool has_len);
 /* buf.write with a RUN-TIME encoding string: the offset/length validate, then the

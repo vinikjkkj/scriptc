@@ -1,4 +1,4 @@
-/* SCRIPTC_BYTECOPY (ir/byte-copy.ts): rows 28540-28572 answer as Node does with the piece on, the rows built to hit do hit (counted by running),
+/* SCRIPTC_BYTECOPY (ir/byte-copy.ts): rows 28540-28572 and 28822 answer as Node does with the piece on, the rows built to hit do hit (counted by running),
  * and the audit catches one planted wrong byte. Split by program into the parts byte-copy-NN.test.ts, as the call-reuse tests are, so that no
  * one file holds up a CI shard. */
 import { spawnSync } from "node:child_process";
@@ -13,7 +13,7 @@ import { exeName } from "./exe.js";
 process.env["SCRIPTC_TURNCOPY"] = "0";
 
 const corpus = join(import.meta.dirname, "../corpus");
-const rows = readdirSync(corpus).filter((f) => /^285[4-7]\d-bytecopy-/.test(f));
+const rows = readdirSync(corpus).filter((f) => /^(285[4-7]\d|28822)-bytecopy-/.test(f));
 /* Built at the shipped minimum of turns, what each row's counter line has to show. Every other row is built with the minimum at 0, so that the
  * short loops it is written with are copied too. */
 const atShipped: Record<string, RegExp> = {
@@ -21,7 +21,7 @@ const atShipped: Record<string, RegExp> = {
   "28571-bytecopy-at-the-minimum": /try=[1-9]\d* hit=[1-9]\d* .* short=0 /,
   "28572-bytecopy-a-proxy-as-the-list": /try=0 hit=0 .* short=[1-9]/,
 };
-const mustHit = /^2856[1239]-/;
+const mustHit = /^(2856[1239]|28822)-/;
 
 /* The programs the piece rewrites nothing in: they link none of the runtime and print no counter line. Any other program must print one,
  * so a pass that stopped rewriting is red, not silent. */

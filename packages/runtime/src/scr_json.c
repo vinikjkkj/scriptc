@@ -15173,6 +15173,37 @@ static bool scr_bo_num_arg(ScrDyn *const *args, size_t argc, size_t i, double df
   *out = args[i]->v.num;
   return true;
 }
+/* An index argument of an xWrite: Node converts null, a boolean and a string to a number. */
+static bool scr_bo_index_arg(ScrDyn *const *args, size_t argc, size_t i, double *out, const char *what) {
+  if (argc > i && (args[i]->kind == SCR_DYN_NULL || args[i]->kind == SCR_DYN_BOOL || args[i]->kind == SCR_DYN_STR)) {
+    *out = scr_dyn_to_number(args[i]);
+    return true;
+  }
+  return scr_bo_num_arg(args, argc, i, 0, out, what);
+}
+/* buf.<enc>Write(string, offset, length). */
+static ScrDyn *scr_bo_x_write(ScrBytes *b, const char *enc, ScrDyn *const *args, size_t argc, const char *what) {
+  const bool js = scr_bo_is(enc, "ascii") || scr_bo_is(enc, "latin1") || scr_bo_is(enc, "utf8");
+  const bool str = argc >= 1 && args[0]->kind == SCR_DYN_STR;
+  static const char str_msg[] = "argument must be a string";
+  double off = 0, len = 0;
+  size_t o = 0, n = 0;
+  /* the native writers look at the string first, lib/buffer.js at the bounds first */
+  if (str || js) {
+    if (!scr_bo_index_arg(args, argc, 1, &off, what)) return NULL;
+    const bool has_len = argc >= 3 && args[2]->kind != SCR_DYN_UNDEF;
+    if (has_len && !scr_bo_index_arg(args, argc, 2, &len, what)) return NULL;
+    if (!scr_bytes_x_range(b, js, off, len, has_len, &o, &n)) return NULL;
+  }
+  if (!str) {
+    scr_throw_error_msg_code(SCR_ERR_TYPE, str_msg, sizeof str_msg - 1, "ERR_INVALID_ARG_TYPE");
+    return NULL;
+  }
+  ScrStr *encs = scr_str_new(enc, strlen(enc)); /* +1 */
+  double w = scr_bytes_put_str(b, args[0]->v.str, encs, o, n);
+  scr_str_release(encs);
+  return scr_dyn_new_num(w);
+}
 ScrDyn *scr_dyn_buffer_only_method(ScrDyn *recv, const char *m, ScrDyn *const *args, size_t argc,
                                    const char *what, bool *known) {
   *known = true;
@@ -15206,24 +15237,25 @@ ScrDyn *scr_dyn_buffer_only_method(ScrDyn *recv, const char *m, ScrDyn *const *a
     return r;
   }
   enc = scr_bo_write_enc(m);
-  if (enc != NULL || scr_bo_is(m, "write")) {
-    /* xWrite(string, offset, length) / write(string, offset, length, encoding) and write(string, encoding). */
+  if (enc != NULL) return scr_bo_x_write((ScrBytes *)b, enc, args, argc, what);
+  if (scr_bo_is(m, "write")) {
+    /* write(string, offset, length, encoding) and write(string, encoding). */
     if (argc < 1 || args[0]->kind != SCR_DYN_STR) {
-      scr_throw_error_msg(SCR_ERR_TYPE, "argument must be a string", sizeof("argument must be a string") - 1);
+      scr_throw_error_msg_code(SCR_ERR_TYPE, "argument must be a string", sizeof("argument must be a string") - 1, "ERR_INVALID_ARG_TYPE");
       return NULL;
     }
-    const char *e = enc != NULL ? enc : "utf8";
+    const char *e = "utf8";
     double off = 0, len = 0;
     bool has_len = false;
     size_t next = 1;
     /* write(string, encoding) when offset is the encoding; write(string, offset, length, encoding) when
-     * the third argument is the encoding. The fixed xWrite names take (string, offset, length). */
-    if (enc == NULL && argc >= 2 && args[1]->kind == SCR_DYN_STR) {
+     * the third argument is the encoding. */
+    if (argc >= 2 && args[1]->kind == SCR_DYN_STR) {
       double w = scr_bytes_write_str((ScrBytes *)b, args[0]->v.str, args[1]->v.str, 0, 0, false);
       if (scr_exc_pending()) return NULL;
       return scr_dyn_new_num(w);
     }
-    if (enc == NULL && argc >= 3 && args[2]->kind == SCR_DYN_STR) {
+    if (argc >= 3 && args[2]->kind == SCR_DYN_STR) {
       if (!scr_bo_num_arg(args, argc, 1, 0, &off, what)) return NULL;
       double w = scr_bytes_write_str((ScrBytes *)b, args[0]->v.str, args[2]->v.str, off, 0, false);
       if (scr_exc_pending()) return NULL;
