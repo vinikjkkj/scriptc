@@ -45,12 +45,12 @@ case "$step" in
     [ "${NODE_REF:-true}" = true ] && arms+=(node)
     # base and base2 (the cand label) are two copies of the one binary of main: their difference is the A/A
     mkdir -p "$BENCH_WORK/out/base2"; cp "$BENCH_WORK/out/cand/$bin" "$BENCH_WORK/out/base2/$bin"; chmod +x "$BENCH_WORK/out/cand/$bin" "$BENCH_WORK/out/base2/$bin"
-    # one binary, four arms by environment: base and base2 are the A/A
+    # one binary, five arms by environment: base and base2 are the A/A, pool and io are the loop plus that piece
     bx=$BENCH_WORK/out/cand/$bin; w=$BENCH_WORK/out/arms; mkdir -p "$w"
-    for a in base: base2: loop:loop all:all; do printf '#!/bin/sh\nLAB_PIECES=%s exec "%s" "$@"\n' "${a#*:}" "$bx" > "$w/${a%%:*}"; chmod +x "$w/${a%%:*}"; arms+=("${a%%:*}:$w/${a%%:*}"); done
+    for a in base: base2: loop:loop pool:pool io:io; do printf '#!/bin/sh\nLAB_PIECES=%s exec "%s" "$@"\n' "${a#*:}" "$bx" > "$w/${a%%:*}"; chmod +x "$w/${a%%:*}"; arms+=("${a%%:*}:$w/${a%%:*}"); done
     if [ "$MARG_JOB" = 1 ]; then
       $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$store"
-      for ph in send_group send_1to1 recv_1to1; do for n in 2000 5000; do
+      for ph in send_group send_1to1 recv_1to1 recv_group; do for n in 2000; do
         $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$store"
         (cd "$TREE" && LAB_PIECES=all LAB_STATS=1 ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=$n ZAPO_BENCH_SCENARIOS=$ph "$bx" > /dev/null 2> "$ART/stat.err") || echo "COUNT failed"
         echo "COUNT $store $ph msgs=$n $(grep LABSTAT "$ART/stat.err")" | tee -a "$BENCH_WORK/marg-$MARG_JOB.txt"
@@ -59,13 +59,13 @@ case "$step" in
         c=$BENCH_WORK/out/cand
         if [ -f "$c/messaging-labctl.bin" ]; then chmod +x "$c/messaging-labctl.bin"
           (cd "$TREE" && $BENCH_NODE --import tsx packages/fake-server/bench-messaging-redis/labctl.ts > "$ART/ctl-node.txt" 2>&1) || true
-          for a in base loop all; do p=$a; [ $a = base ] && p=; LAB_PIECES=$p LAB_STATS=1 "$c/messaging-labctl.bin" > "$ART/ctl-$a.txt" 2> "$ART/ctl-$a.err" || true
+          for a in base loop pool io; do p=$a; [ $a = base ] && p=; LAB_PIECES=$p LAB_STATS=1 "$c/messaging-labctl.bin" > "$ART/ctl-$a.txt" 2> "$ART/ctl-$a.err" || true
             echo "CTL $a same_as_node=$(cmp -s "$ART/ctl-node.txt" "$ART/ctl-$a.txt" && echo yes || echo no) lines=$(wc -l < "$ART/ctl-$a.txt") $(grep LABSTAT "$ART/ctl-$a.err")"; done
           sed 's/^/CTL node-out /' "$ART/ctl-node.txt" | head -30
         fi
         if [ -f "$c/messaging-labplant.bin" ]; then chmod +x "$c/messaging-labplant.bin"
           cp "$BENCH_DIR/harness/labctl/labplant.ts" "$TREE/labplant.ts"; (cd "$TREE" && $BENCH_NODE --import tsx labplant.ts 2>&1 | sed 's/^/PLANT node /') || true
-          for a in base all; do p=$a; [ $a = base ] && p=; LAB_PIECES=$p LAB_STATS=1 "$c/messaging-labplant.bin" 2>&1 | sed "s/^/PLANT $a /" || true; done
+          for a in base pool io; do p=$a; [ $a = base ] && p=; LAB_PIECES=$p LAB_STATS=1 "$c/messaging-labplant.bin" 2>&1 | sed "s/^/PLANT $a /" || true; done
         fi
       fi
     fi
