@@ -495,13 +495,15 @@ jobs:
           path: kept
           run-id: 53049906862
           github-token: ${{ github.token }}
-      - name: Ledger again
+      - name: Leafs of the decoder
         run: |
           set -o pipefail
           mkdir -p c && tar -C c -xzf kept/c-cand.tar.gz
-          for ph in send_1to1 send_group recv_1to1 recv_group; do
-            python3 tests/bench/harness/ledger.py "lg/perf/$ph" lg/modmap.txt c 200 burst 2000 5000 | sed "s/^/$ph /"
+          find c -type f | head -20
+          for ph in send_group send_1to1 recv_1to1; do
+            python3 tests/bench/harness/leafs.py "lg/perf/$ph" c 200 2000 5000 | sed "s/^/$ph /"
           done
+          python3 tests/bench/harness/leafs.py - c 200 2000 5000
 
   table:
     name: MARGTAB ${{ matrix.program }}
