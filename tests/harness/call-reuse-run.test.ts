@@ -2,7 +2,7 @@
  * loop. Each row is one run of one program, compared with Node, with the counters of that run: a row the run is meant to take shows turns
  * taken, a row it is meant to leave shows why. The refused shapes are the compiler's report. The audit rows are the positive control. */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compile } from "@scriptc/compiler";
@@ -217,17 +217,12 @@ async function build(backend: "c" | "llvm", env: Record<string, string>): Promis
 }
 
 function run(built: { binary: string; entry: string; dir: string }, row: string): { ours: ReturnType<typeof spawnSync>; node: ReturnType<typeof spawnSync>; counters: Record<string, number>; line: string } {
-  const stats = join(built.dir, `${row}.stats`);
-  rmSync(stats, { force: true });
-  const ours = spawnSync(built.binary, [row], { encoding: "utf8", env: { ...process.env, SCRIPTC_CALLREUSE_STATS: stats.replaceAll("\\", "/") } });
+  const ours = spawnSync(built.binary, [row], { encoding: "utf8", env: { ...process.env, SCRIPTC_CALLREUSE_STATS: "1" } });
   const node = spawnSync(process.execPath, [built.entry, row], { encoding: "utf8" });
-  let text = "";
-  try {
-    text = readFileSync(stats, "utf8");
-  } catch {}
+  const text = String(ours.stderr);
   const line = text.split("\n").find((l) => l.startsWith("scriptc callreuse run:")) ?? "";
   const counters = Object.fromEntries([...line.matchAll(/(\w+)=(\d+)/g)].map((x) => [x[1]!, Number(x[2])]));
-  console.log(row, text.trim() || "(no stats)", ours.stderr);
+  console.log(row, `status=${ours.status} signal=${ours.signal}`, text.trim() || "(no stats)");
   return { ours, node, counters, line };
 }
 
