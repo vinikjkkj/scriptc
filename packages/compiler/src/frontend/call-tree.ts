@@ -91,7 +91,11 @@ const ASSIGN = (k: ts.SyntaxKind): boolean =>
 class Startup {
   private steps = 0;
   private undecided = 0;
-  private readonly active = new Map<ts.Node, number>();
+  private readonly active = new Map<Obj, number>();
+  /** Every constructor whose prototype was touched. */
+  readonly ctors = new Set<Obj>();
+  /** Every closure made while the file started. */
+  readonly closures: Obj[] = [];
   readonly objectProto = new Obj(null);
   private readonly globalScope: Scope;
   readonly exports: Obj;
@@ -129,7 +133,9 @@ class Startup {
   }
 
   private closure(node: ts.Node, scope: Scope): Obj {
-    return new Obj(this.objectProto, node, scope);
+    const f = new Obj(this.objectProto, node, scope);
+    this.closures.push(f);
+    return f;
   }
 
   private truth(v: V): boolean | null {
@@ -152,6 +158,7 @@ class Startup {
       p.props.set("constructor", f);
       f.props.set("prototype", p);
     }
+    this.ctors.add(f);
     return p;
   }
 
@@ -176,9 +183,9 @@ class Startup {
     }
     const node = f.fn;
     if (node === null || !isFnNode(node) || node.body === undefined || f.scope === null) return UNK;
-    const depth = this.active.get(node) ?? 0;
+    const depth = this.active.get(f) ?? 0;
     if (depth >= 2 || this.steps > STEP_LIMIT) return UNK;
-    this.active.set(node, depth + 1);
+    this.active.set(f, depth + 1);
     const scope: Scope = { vars: new Map(), parent: f.scope, self };
     paramNames(node).forEach((p, i) => scope.vars.set(p, args[i]));
     let result: V = undefined;
@@ -188,7 +195,7 @@ class Startup {
       for (const s of node.body.statements) if (this.statement(s, scope, done)) break;
       result = done.v;
     } else result = this.expression(node.body as ts.Expression, scope);
-    this.active.set(node, depth);
+    this.active.set(f, depth);
     return result;
   }
 
@@ -214,7 +221,7 @@ class Startup {
     } else if (ts.isForStatement(s)) {
       if (s.initializer !== undefined) {
         if (ts.isVariableDeclarationList(s.initializer)) this.declarations(s.initializer, scope);
-        else this.expression(s.initializer, scope);
+        else this.expression(s.initializer as ts.Expression, scope);
       }
       this.undecided++;
       this.statement(s.statement, scope, done);
@@ -255,7 +262,7 @@ class Startup {
     if (ts.isObjectLiteralExpression(x)) {
       const o = new Obj(this.objectProto);
       for (const p of x.properties) {
-        const n = p.name;
+        const n = (p as { name?: ts.Node }).name;
         if (n === undefined) continue;
         const name = ts.isIdentifier(n) || ts.isStringLiteral(n) || ts.isNumericLiteral(n) ? n.text : null;
         if (name === null) continue;
@@ -329,6 +336,7 @@ class Startup {
         const out = v === UNK ? UNK : rhs;
         if (k !== null) {
           if (k === "prototype" && target instanceof Obj && out instanceof Obj) {
+            this.ctors.add(target);
             if (!out.props.has("constructor")) out.props.set("constructor", target);
           }
           this.write(target, k, out);
@@ -451,19 +459,10 @@ class Tree {
 
   private variants(base: Obj): Obj[] {
     const out: Obj[] = [];
-    const seen = new Set<Obj>();
-    const visit = (scope: Scope | null): void => {
-      for (let s = scope; s !== null; s = s.parent) {
-        for (const v of s.vars.values()) {
-          if (!(v instanceof Obj) || v.fn === null || seen.has(v)) continue;
-          seen.add(v);
-          const p = v.props.get("prototype");
-          if (p instanceof Obj) for (let q = p.proto; q !== null; q = q.proto) if (q === base) out.push(v);
-        }
-      }
-    };
-    visit(this.rootCtor.scope);
-    visit(this.root.scope);
+    for (const ctor of this.run.ctors) {
+      const p = ctor.props.get("prototype");
+      if (p instanceof Obj) for (let q = p.proto, i = 0; q !== null && i < 16; q = q.proto, i++) if (q === base) out.push(ctor);
+    }
     return out;
   }
 
@@ -493,7 +492,25 @@ class Tree {
       out.push(`CALLTREE   fields ${this.label(ctor)} ${row.join(" ")}`);
     }
     out.push(`CALLTREE   pins ${this.pinned.size}: ${[...this.pinned].join(" ")}`);
+    out.push(`CALLTREE   ${this.guardCount()}`);
     return out;
+  }
+
+  /** Descriptor lookups a guard would do per root call (rules R2 and R3): each
+   * pinned method along its chain, absent on every variant, and every name read
+   * or written on an ordinary object, on its prototype and on Object.prototype. */
+  private guardCount(): string {
+    const methods = this.pinned.size;
+    const absences = this.pinned.size * Math.max(0, this.rootRecs.size - 1);
+    let names = 0;
+    let types = 0;
+    for (const [ctor, map] of this.fields) {
+      if (!this.demoted.has(ctor)) continue;
+      types++;
+      names += map.size;
+    }
+    const total = methods + absences + names * 2;
+    return `guard lookups ${total}: pins ${methods} absences ${absences} message names ${names} on ${types} types x 2`;
   }
 
   private field(ctor: Obj, name: string): Val {
@@ -522,7 +539,8 @@ class Tree {
       if (p !== undefined) this.add(local(n), p);
       if (u.fn === this.root && i === this.rootParam) this.add(local(n), { recs: new Set(this.rootRecs), fns: new Set() });
     });
-    const ctx = { u, locals, local };
+    const converts = idiomOf(this.run, u.fn);
+    const ctx = { u, locals, local, skip: converts !== null && this.rootRecs.has(converts.ctor) ? converts.node : null };
     if (ts.isBlock(node.body)) for (const s of node.body.statements) this.statement(s, ctx);
     else this.add(u.ret, this.expression(node.body as ts.Expression, ctx));
   }
@@ -536,7 +554,7 @@ class Tree {
     else if (ts.isForStatement(s)) {
       if (s.initializer !== undefined) {
         if (ts.isVariableDeclarationList(s.initializer)) this.declarations(s.initializer, c);
-        else this.expression(s.initializer, c);
+        else this.expression(s.initializer as ts.Expression, c);
       }
       if (s.condition !== undefined) this.expression(s.condition, c);
       if (s.incrementor !== undefined) this.expression(s.incrementor, c);
@@ -654,9 +672,8 @@ class Tree {
   }
 
   private expression(e: ts.Expression, c: Ctx): Val {
-    if (e === this.idiom) return empty();
     const x = strip(e);
-    if (x === this.idiom) return empty();
+    if (x === this.idiom || x === c.skip) return empty();
     if (ts.isIdentifier(x)) {
       const out = empty();
       if (c.locals.has(x.text)) this.add(out, c.local(x.text));
@@ -747,6 +764,8 @@ interface Ctx {
   readonly u: Unit;
   readonly locals: Set<string>;
   readonly local: (name: string) => Val;
+  /** The function's own converting statement. */
+  readonly skip: ts.Node | null;
 }
 
 interface Idiom {
@@ -825,6 +844,110 @@ function exported(run: Startup, path: readonly string[]): Obj[] {
   return [...out];
 }
 
+/** Why code outside the file could name `target`, or null when it cannot: it
+ * is not reachable from the exports by data properties, and every expression in
+ * the file that evaluates to it, or to an object or function that leads to it,
+ * is only used to reach a member, to test, or to fill a local binding or
+ * another such object. */
+function nameable(run: Startup, sf: ts.SourceFile, target: Obj): string | null {
+  const holders = new Set<Obj>([target]);
+  const all = new Set<Obj>();
+  const collect = (v: V): void => {
+    if (!(v instanceof Obj) || all.has(v)) return;
+    all.add(v);
+    for (const [name, p] of v.props) if (name !== "prototype" && name !== "constructor") collect(p);
+  };
+  for (const f of run.closures) {
+    collect(f);
+    for (let s = f.scope; s !== null; s = s.parent) for (const v of s.vars.values()) collect(v);
+  }
+  collect(run.exports);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const o of all) {
+      if (holders.has(o)) continue;
+      for (const [name, p] of o.props) {
+        if (name !== "prototype" && name !== "constructor" && p instanceof Obj && holders.has(p)) {
+          holders.add(o);
+          grew = true;
+          break;
+        }
+      }
+    }
+  }
+  if (holders.has(run.exports)) return "reachable from the exports";
+  // A function that returns a holder (a lazy module) names it too.
+  const namers = new Set<Obj>();
+  let why: string | null = null;
+  const fail = (reason: string, n: ts.Node): void => {
+    why ??= `${reason} (at ${n.getStart(sf)})`;
+  };
+  const walk = (f: Obj, n: ts.Node, shadowed: ReadonlySet<string>): void => {
+    if (why !== null) return;
+    if (n !== f.fn && isFnNode(n)) {
+      const inner = new Set(shadowed);
+      for (const p of paramNames(n)) inner.add(p);
+      if (n.body !== undefined) hoisted(n.body, (v) => inner.add(v), () => {});
+      ts.forEachChild(n, (c) => walk(f, c, inner));
+      return;
+    }
+    if (ts.isIdentifier(n) || ts.isPropertyAccessExpression(n)) {
+      const v = run.pure(n as ts.Expression, f.scope!, shadowed);
+      if (v instanceof Obj && (holders.has(v) || namers.has(v))) use(f, n);
+    }
+    if (ts.isPropertyAccessExpression(n)) return walk(f, n.expression, shadowed);
+    ts.forEachChild(n, (c) => walk(f, c, shadowed));
+  };
+  const use = (f: Obj, n: ts.Node): void => {
+    let x: ts.Node = n;
+    let p: ts.Node = x.parent;
+    while (ts.isParenthesizedExpression(p)) (x = p), (p = p.parent);
+    if (ts.isPropertyAccessExpression(p) || ts.isVariableDeclaration(p) || isFnNode(p)) return;
+    if (ts.isIfStatement(p) || ts.isPrefixUnaryExpression(p)) return;
+    if (ts.isCallExpression(p)) {
+      if (p.expression !== x) return fail("passed to a call", n);
+      return; // calling a namer: its result is judged where it is an identifier or path
+    }
+    if (ts.isNewExpression(p)) return p.expression === x ? undefined : fail("passed to a constructor", n);
+    if (ts.isBinaryExpression(p)) {
+      const op = p.operatorToken.kind;
+      if (op === ts.SyntaxKind.InstanceOfKeyword) return;
+      if (ASSIGN(op)) {
+        if (p.left === x) return;
+        const left = strip(p.left);
+        if (ts.isIdentifier(left)) return;
+        if (ts.isPropertyAccessExpression(left)) {
+          const into = run.pure(left.expression, f.scope!, new Set());
+          if (into instanceof Obj && holders.has(into)) return;
+          if (left.name.text === "exports" || left.name.text === "constructor") return;
+        }
+        return fail("stored where it is not followed", n);
+      }
+      if (op === ts.SyntaxKind.CommaToken && p.left === x) return;
+      return;
+    }
+    if (ts.isReturnStatement(p)) {
+      namers.add(f);
+      return;
+    }
+    if (ts.isExpressionStatement(p) || ts.isConditionalExpression(p)) return;
+    fail(`used by ${ts.SyntaxKind[p.kind]}`, n);
+  };
+  for (let round = 0; round < 4; round++) {
+    const before = namers.size;
+    for (const f of run.closures) if (f.fn !== null && f.scope !== null) walk(f, f.fn, new Set(localNames(f.fn)));
+    if (why !== null || namers.size === before) break;
+  }
+  return why;
+}
+
+function localNames(n: ts.Node): string[] {
+  if (!isFnNode(n) || n.body === undefined) return [];
+  const out = paramNames(n);
+  hoisted(n.body, (v) => out.push(v), () => {});
+  return out;
+}
+
 export function reportCallTrees(files: readonly ts.SourceFile[], write: (line: string) => void): void {
   const t0 = performance.now();
   const runs: { sf: ts.SourceFile; run: Startup }[] = [];
@@ -861,6 +984,10 @@ export function reportCallTrees(files: readonly ts.SourceFile[], write: (line: s
               accepted++;
               write(`${head} ACCEPTED`);
               for (const l of lines) write(l);
+              if (idiom.kind === "default") {
+                const why = nameable(run, sf, idiom.ctor);
+                write(`CALLTREE   writer constructor ${why === null ? "private" : `NAMEABLE: ${why}`}`);
+              }
             } catch (e) {
               if (!(e instanceof Refusal)) throw e;
               refused++;
