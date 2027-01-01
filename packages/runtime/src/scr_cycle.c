@@ -2440,6 +2440,7 @@ static size_t scr_nwhite = 0, scr_white_cap = 0;
  *   pending nodes are untouched. */
 void **scr_wl = NULL;
 size_t scr_wl_n = 0, scr_wl_cap = 0;
+size_t scr_wl_hi = 0; /* LAB */
 
 __attribute__((noinline)) void scr_wl_grow(void) {
   scr_wl_cap = scr_wl_cap ? scr_wl_cap * 2 : 256;
@@ -2601,6 +2602,20 @@ void scr_collect_cycles(void) {
     scr_cyc_free_of(scr_cyc_hdr(obj))(obj);
   }
   SCR_CS_PHASE_END(free);
+  { /* LAB: what this pass needed of the two work buffers */
+    static unsigned long long passes, hw[32], hl[32];
+    static int reg = 0;
+    static unsigned long long *keep_w, *keep_l, *keep_p;
+    keep_w = hw; keep_l = hl; keep_p = &passes;
+    size_t b = 0, c = 0;
+    while (((size_t)1 << b) < scr_wl_hi) b++;
+    while (((size_t)1 << c) < scr_nwhite) c++;
+    passes++; hw[c]++; hl[b]++;
+    if (scr_wl_hi > 4096 || scr_nwhite > 4096) { printf("[cyw] pass=%llu wl=%zu white=%zu wlcap=%zu whitecap=%zu\n", passes, scr_wl_hi, scr_nwhite, scr_wl_cap, scr_white_cap); fflush(stdout); }
+    if (!reg) { reg = 1; }
+    if (passes % 16 == 0 || scr_wl_hi > 4096) { printf("[cywh] passes=%llu", passes); for (int k = 0; k < 22; k++) if (keep_w[k] || keep_l[k]) printf(" 2^%d:%llu/%llu", k, keep_l[k], keep_w[k]); printf("\n"); fflush(stdout); }
+    (void)keep_p; scr_wl_hi = 0;
+  }
   scr_nwhite = 0;
 
   SCR_CS_PASS_END();

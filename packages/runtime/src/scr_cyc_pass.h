@@ -21,6 +21,7 @@ void scr_wl_grow(void);
 static inline void scr_wl_push(void *obj) {
   if (__builtin_expect(scr_wl_n == scr_wl_cap, 0)) scr_wl_grow();
   scr_wl[scr_wl_n++] = obj;
+  { extern size_t scr_wl_hi; if (scr_wl_n > scr_wl_hi) scr_wl_hi = scr_wl_n; } /* LAB */
 }
 
 /* CHILDLESS DYN NODES. The dyn trace (scr_dyn_trace) visits children for exactly six kinds (a handle only when it is itself a collector node, an own agent's request); every other kind of dyn node (numbers, strings, booleans, null, undefined,
