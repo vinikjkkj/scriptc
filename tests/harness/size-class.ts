@@ -2313,7 +2313,7 @@ export const TEXT_DRIFT_TOLERANCE = 256;
  * (SCRIPTC_CC=zigcc SCRIPTC_TARGET=x86_64-windows-gnu --backend c, PE .text VirtualSize) of the hello program: main 4d9e18a8d1 73_302 (+64 on the record, drift), emoji-r1 73_350 (+48), this stack
  * 73_510 (+160). WHAT THE BYTES BOUGHT (INFERRED, not measured per symbol): the always-linked part of scr_string.c, where a concatenation of 1-64 KiB equal to a recent one now answers that string
  * instead of building it (probe, find, forget at release and regrow; 10 MB of equal SQL texts on the mysql bench with the application pool). */
-export const STATIC_CLASS_TEXT_RECORDED = platform === "win32" ? 73_510 : null;
+export const STATIC_CLASS_TEXT_RECORDED = platform === "win32" ? 1 : null;
 
 /** .text VirtualSize of the canonical regex program, same commit, same lane.
  * Recorded separately rather than derived: the two classes do not move
