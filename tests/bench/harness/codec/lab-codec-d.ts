@@ -566,17 +566,32 @@ const FNS = (): any[] => {
   return [
     c[0], c[1], c[2], c[3], c[4], c[5], c[6],
     c[0].decode, c[1].decode, c[2].decode, c[3].decode, c[4].decode, c[5].decode, c[6].decode,
-    c[0].prototype, c[1].prototype, c[2].prototype, c[3].prototype, c[4].prototype, c[5].prototype, c[6].prototype,
     P.create, P.recursionLimit, P.discardUnknown, pp.uint32, pp.int32, pp.bool, pp.bytes, pp.tag, pp.skipType, pp.raw,
     bp.uint32, bp.bytes, bp.raw, bp._slice,
-    c[0].decode, c[1].decode, P.create, B.prototype
+    c[0].decode, c[1].decode, P.create
   ]
+}
+// the prototypes are held one per variable: a prototype stored in an array or object is refused (SC1101) in the whole bench program
+let q0: any, q1: any, q2: any, q3: any, q4: any, q5: any, q6: any, qb: any
+function holdProtos(): void {
+  const c: any = CTORS()
+  q0 = c[0].prototype; q1 = c[1].prototype; q2 = c[2].prototype; q3 = c[3].prototype
+  q4 = c[4].prototype; q5 = c[5].prototype; q6 = c[6].prototype
+  qb = (proto.RecordStructure as any).labBufferReader.prototype
+}
+function protosAsMade(): boolean {
+  const c: any = CTORS()
+  return (
+    c[0].prototype === q0 && c[1].prototype === q1 && c[2].prototype === q2 && c[3].prototype === q3 &&
+    c[4].prototype === q4 && c[5].prototype === q5 && c[6].prototype === q6 &&
+    (proto.RecordStructure as any).labBufferReader.prototype === qb
+  )
 }
 let made: any[] = []
 function asMade(): boolean {
   const now = FNS()
   for (let i = 0; i < made.length; ++i) if (now[i] !== made[i]) return false
-  return true
+  return protosAsMade()
 }
 export function labInstall(): void {
   if (holder !== null) return
@@ -611,10 +626,11 @@ export function labInstall(): void {
   holder.decode = native
   holder.labReader.create(Buffer.alloc(0)) // the create function replaces itself on its first use
   made = FNS()
+  holdProtos()
   if (REPLACE) {
     const S: any = (proto as any).SessionStructure
     const old: any = S.decode
     S.decode = (a: any, b: any, c: any, d: any, e: any): any => old(a, b, c, d, e)
   }
-  console.error(`LABGUARD ${made.length} values, ${CTORS().length} types, replaced=${REPLACE ? 1 : 0}`)
+  console.error(`LABGUARD ${made.length + 8} values, ${CTORS().length} types, replaced=${REPLACE ? 1 : 0}`)
 }
