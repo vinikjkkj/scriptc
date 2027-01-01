@@ -34,8 +34,8 @@ case "$step" in
     sizes=${MARG:-2000+4000}; arms=()
     [ "${NODE_REF:-true}" = true ] && arms+=(node)
     # base and base2 (the cand label) are two copies of the one binary of main: their difference is the A/A
-    mkdir -p "$BENCH_WORK/out/base2"; cp "$BENCH_WORK/out/cand/$bin" "$BENCH_WORK/out/base2/$bin"; chmod +x "$BENCH_WORK/out/cand/$bin" "$BENCH_WORK/out/base2/$bin"
-    arms+=("base:$BENCH_WORK/out/cand/$bin" "cand:$BENCH_WORK/out/base2/$bin")
+    mkdir -p "$BENCH_WORK/out/base2"; cp "$BENCH_WORK/out/base/$bin" "$BENCH_WORK/out/base2/$bin"; chmod +x "$BENCH_WORK/out/base/$bin" "$BENCH_WORK/out/base2/$bin" "$BENCH_WORK/out/cand/$bin"; sha256sum "$BENCH_WORK"/out/base*/"$bin" "$BENCH_WORK/out/cand/$bin"
+    arms+=("base:$BENCH_WORK/out/base/$bin" "base2:$BENCH_WORK/out/base2/$bin" "cand:$BENCH_WORK/out/cand/$bin")
     $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" "${sizes//+/,}" "$MARG_PAIRS" "$store" "${arms[@]}" | tee -a "$BENCH_WORK/marg-$MARG_JOB.txt" ;;
   ledger)
     store=${program#messaging-}; x=$BENCH_WORK/out/cand/$bin; chmod +x "$x"

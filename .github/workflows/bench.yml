@@ -446,6 +446,10 @@ jobs:
         with:
           name: split-${{ matrix.program }}-cand-bin
           path: bench-work/out/cand
+      - uses: actions/download-artifact@v4
+        with:
+          name: split-${{ matrix.program }}-base-bin
+          path: bench-work/out/base
       - name: Marginal pairs
         working-directory: benchsrc
         env:
