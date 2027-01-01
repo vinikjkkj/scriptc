@@ -22,12 +22,23 @@
 #define SCR_CR_BLOCK_HITS 8u
 /* Longer strings are compared by address alone: comparing them on every entry of the window would cost more than a call saves. */
 #define SCR_CR_STR_CMP 1024u
+/* the run of hits: the operands it takes, their field names, the widest key, and the entries without one turn taken after which it is left alone */
+#define SCR_CR_RUN_OPS 12u
+#define SCR_CR_RUN_FIELDS 24u
+#define SCR_CR_RUN_WIDTH (SCR_CR_RUN_OPS + SCR_CR_RUN_FIELDS)
+#define SCR_CR_RUN_GIVE_UP 16u
 
 typedef struct {
   uint64_t epoch, call_epoch, call_audit, call_births;
   uint32_t width, at, used, next, run, seen, hits, last;
   uint32_t skip, pause; /* calls still to pass without looking, and how many the next failure will pass */
   uint8_t bad, objskip;
+  /* the run of hits: the operands as taken for this entry, and under the audit the entry it matched, plus one */
+  uint8_t nop, nfield, idle, expect, planted;
+  struct {
+    uint8_t shape, np, nf, field;
+  } op[SCR_CR_RUN_OPS];
+  ScrStr *field[SCR_CR_RUN_FIELDS];
 } ScrCrState;
 
 uint64_t scr_cr_epoch;
@@ -54,10 +65,19 @@ static char cr_why[256]; /* what told the last two results apart */
 static struct { const ScrStr *fn; unsigned long long differ, moved; } cr_by[16];
 static const char *cr_stats_to; /* SCRIPTC_CALLREUSE_STATS: a path holding a '/' is a file, anything else stderr */
 
+enum { RUN_OFF, RUN_ARRAY, RUN_OPERAND, RUN_SLOT, RUN_ELEM, RUN_FIELD, RUN_MISS, RUN_PAUSE, RUN_END, RUN_WHY };
+static const char *const run_why[RUN_WHY] = {"off", "array", "operand", "slot", "elem", "field", "miss", "pause", "end"};
+static unsigned long long run_n_call, run_n_turn, run_n_audit, run_n[RUN_WHY];
+
 static void cr_line(FILE *o) {
   fprintf(o, "scriptc callreuse: find=%llu hit=%llu store=%llu flush=%llu door=%llu epoch=%llu audit=%llu fnold=%llu fnborn=%llu births=%llu checked=%llu full=%llu differ=%llu epochmoved=%llu planted=%llu caught=%llu equal=%llu capplant=%llu capcaught=%llu fnadapted=%llu\n", cr_n_find, cr_n_hit, cr_n_store,
           cr_n_flush, cr_n_door, (unsigned long long)scr_cr_epoch, cr_audit_n,
           cr_n_fn_old, cr_n_fn_born, (unsigned long long)scr_cr_births, cr_n_check, cr_n_full, cr_n_differ, cr_n_moved, cr_n_plant, cr_n_caught, cr_n_same, cr_n_capplant, cr_n_capcaught, cr_n_fn_adapted);
+  if (run_n_call != 0) {
+    fprintf(o, "scriptc callreuse run: call=%llu turn=%llu audited=%llu", run_n_call, run_n_turn, run_n_audit);
+    for (int i = 0; i < RUN_WHY; i++) fprintf(o, " %s=%llu", run_why[i], run_n[i]);
+    fputc('\n', o);
+  }
   for (unsigned i = 0; i < 16 && cr_by[i].fn != NULL; i++)
     if (cr_by[i].differ || cr_by[i].moved)
       fprintf(o, "scriptc callreuse audit: %.*s differ=%llu epochmoved=%llu\n", (int)cr_by[i].fn->len, cr_by[i].fn->data, cr_by[i].differ, cr_by[i].moved);
@@ -653,7 +673,7 @@ static void cr_plant_capture(const ScrDyn *kept, ScrDyn *fresh) {
 /* A hit under the audit: `fresh` is what the call answers now, `e` the record about to be handed out. A call that moves the epoch writes
  * something, which a reused one would not have done: that counts as a difference too. */
 void scr_cr_check(ScrDyn *c, double e, ScrDyn *fresh, ScrStr *fn) {
-  const ScrCrState *s = cr_state(c);
+  ScrCrState *s = cr_state(c);
   const size_t w = s->width;
   ScrDyn *const *it = c->v.arr.items;
   const ScrDyn *kept = it[1u + w + (size_t)e * (w + 1u) + w];
@@ -666,6 +686,15 @@ void scr_cr_check(ScrDyn *c, double e, ScrDyn *fresh, ScrStr *fn) {
     cr_n_moved++;
     cr_by[by].moved++;
     if (cr_n_moved <= 20) cr_report("the epoch moved during the call made again", fn, it + 1, w, kept, fresh, "epoch");
+  }
+  /* the run matched this turn first: it would have stored what that entry keeps */
+  if (s->expect != 0) {
+    if ((size_t)e != (size_t)s->expect - 1u) {
+      cr_n_differ++;
+      cr_by[by].differ++;
+      if (cr_n_differ <= 20) cr_report("the run matched another entry", fn, it + 1, w, it[1u + w + (size_t)(s->expect - 1u) * (w + 1u) + w], fresh, "run");
+    }
+    s->expect = 0;
   }
   bool full;
   const bool same = cr_result_compare(kept, fresh, &full);
@@ -689,6 +718,11 @@ void scr_cr_check(ScrDyn *c, double e, ScrDyn *fresh, ScrStr *fn) {
 
 void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe) {
   ScrCrState *s = cr_state(c);
+  if (s->expect != 0) { /* audit: a turn the run matched and the look did not find */
+    s->expect = 0;
+    cr_n_differ++;
+    fprintf(stderr, "scriptc callreuse audit: the run matched a turn that misses\n");
+  }
   if (scr_cr_epoch != s->call_epoch) {
     cr_flush(c, s);
     return;
@@ -712,4 +746,208 @@ void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe) {
   const size_t base = 1u + w + (size_t)e * (w + 1u);
   for (size_t j = 0; j < w; j++) cr_set(c, base + j, c->v.arr.items[1u + j]);
   cr_set(c, base + w, r);
+}
+
+/* THE RUN OF HITS (ir/call-reuse.ts). The operands of the loop's call are handed over before each entry (cr_run_op, cr_run_field), kept in
+ * slots past the window, and the run stores the result of every turn from the counter on that is plainly a hit. It leaves before any effect of
+ * the first turn that is not. Nothing of the program runs in here: it reads plain data and moves references, and drops none but a hole or a
+ * primitive, so what was true at its entry stays true until it leaves. */
+
+static size_t cr_run_slot(const ScrCrState *s, size_t i) { return 1u + s->width + (size_t)SCR_CR_WAYS * (s->width + 1u) + i; }
+
+/* Whether a run is worth taking the operands for. */
+double scr_cr_run_ready(ScrDyn *c) {
+  ScrCrState *s = cr_state(c);
+  if (s->used == 0 || s->skip != 0 || s->epoch != scr_cr_epoch || s->idle >= SCR_CR_RUN_GIVE_UP || s->width > SCR_CR_RUN_WIDTH) return 0;
+  s->nop = s->nfield = 0;
+  return 1;
+}
+
+/* `shape`: 1 = the key holds values read from the operand, 2 = the operand is the element at the counter, and 4 times the number of property
+ * names read from `v` on the way to it (the first names given after) */
+void scr_cr_run_op(ScrDyn *c, ScrDyn *v, double shape) {
+  ScrCrState *s = cr_state(c);
+  if (s->nop >= SCR_CR_RUN_OPS) return;
+  const size_t at = cr_run_slot(s, s->nop);
+  while ((size_t)c->v.arr.len <= at) scr_dyn_arr_push(c, scr_dyn_retain(scr_dyn_undefined()));
+  cr_set(c, at, v);
+  s->op[s->nop].shape = (uint8_t)((unsigned)shape & 3u);
+  s->op[s->nop].np = (uint8_t)((unsigned)shape >> 2);
+  s->op[s->nop].nf = 0;
+  s->op[s->nop].field = s->nfield;
+  s->nop++;
+}
+
+void scr_cr_run_field(ScrDyn *c, ScrStr *name) {
+  ScrCrState *s = cr_state(c);
+  if (s->nop == 0 || s->nfield >= SCR_CR_RUN_FIELDS) return;
+  s->field[s->nfield++] = name; /* a literal: immortal */
+  if ((size_t)(s->nfield - s->op[s->nop - 1u].field) > s->op[s->nop - 1u].np) s->op[s->nop - 1u].nf++;
+}
+
+/* d[idx] as the read of the turn answers it: borrowed from a plain array (or a static copy that is no live view), and from a live view the
+ * reference its own read hands out, left in *own for the caller to release; NULL where the read is another one */
+static const ScrDyn *cr_run_elem(ScrDyn *d, size_t idx, ScrDyn **own) {
+  if (d->kind != SCR_DYN_ARR || d->v.arr.ext != NULL) return NULL;
+  if (d->static_copy && scr_dyn_view_live(d)) return *own = scr_dyn_view_ops->at(d, idx);
+  if (idx >= d->v.arr.len) return NULL;
+  const ScrDyn *it = d->v.arr.items[idx];
+  return it == NULL || scr_dyn_is_hole(it) ? NULL : it;
+}
+
+/* The part of the key one operand makes, as scr_cr_arg / scr_cr_obj / scr_cr_field build it: its slots in `key`, the references to drop
+ * afterwards in `own`. Answers RUN_END, or why there is no key. */
+static int cr_run_part(const ScrCrState *s, const ScrDyn *marker, size_t op, const ScrDyn *v, const ScrDyn **key, ScrDyn **own) {
+  const size_t nf = s->op[op].nf;
+  if ((s->op[op].shape & 1u) == 0) {
+    if (!cr_primitive(v)) return RUN_ELEM;
+    key[0] = v;
+    return RUN_END;
+  }
+  if (cr_primitive(v)) {
+    key[0] = v;
+    for (size_t f = 0; f < nf; f++) key[1u + f] = scr_dyn_undefined();
+    return RUN_END;
+  }
+  if (v->kind != SCR_DYN_OBJ && v->kind != SCR_DYN_OBJINST) return RUN_ELEM;
+  key[0] = marker;
+  for (size_t f = 0; f < nf; f++) {
+    ScrDyn *got = cr_plain(v, s->field[s->op[op].field + s->op[op].np + f]);
+    own[f] = got;
+    if (got == NULL || !cr_primitive(got)) return RUN_FIELD;
+    key[1u + f] = got;
+  }
+  return RUN_END;
+}
+
+static void cr_run_drop(ScrDyn **own, size_t n) {
+  for (size_t j = 0; j < n; j++)
+    if (own[j] != NULL) {
+      scr_dyn_release(own[j]);
+      own[j] = NULL;
+    }
+}
+
+/* Stores dest[k] for every k from `i` below the bound whose call is a hit; answers the first k not taken. */
+double scr_cr_run(ScrDyn *c, double i, ScrDyn *bound, double length, ScrDyn *dest) {
+  ScrCrState *s = cr_state(c);
+  run_n_call++;
+  const size_t w = s->width;
+  const ScrDyn *key[SCR_CR_RUN_WIDTH];
+  /* fields read for the operands that do not move, and for one turn; and what the element reads of one turn handed out */
+  ScrDyn *kept[SCR_CR_RUN_FIELDS] = {0}, *own[SCR_CR_RUN_FIELDS] = {0}, *elem[SCR_CR_RUN_OPS] = {0};
+  size_t part[SCR_CR_RUN_OPS];
+  /* each operand's base after its path: borrowed, or held here where the path was read */
+  ScrDyn *at[SCR_CR_RUN_OPS], *held[SCR_CR_RUN_OPS] = {0};
+  double end = 0;
+  int why = RUN_END;
+  bool matched = false; /* under an audit: a turn was matched and left to run as written */
+  if (length != 0) {
+    if (bound->kind == SCR_DYN_ARR && !bound->static_copy && bound->v.arr.ext == NULL) end = (double)bound->v.arr.len;
+    else why = RUN_ARRAY;
+  } else if (bound->kind == SCR_DYN_NUM) end = bound->v.num;
+  else why = RUN_ARRAY;
+  if (dest->kind != SCR_DYN_ARR || dest->static_copy || dest->v.arr.ext != NULL || dest->null_proto /* frozen */ || !(i >= 0 && i < 4294967295.0) || (double)(size_t)i != i)
+    why = RUN_ARRAY;
+  ScrDyn *const *it = c->v.arr.items;
+  const ScrDyn *marker = it[0];
+  size_t off = 0;
+  for (size_t o = 0; o < s->nop && why == RUN_END; o++) {
+    ScrDyn *v = it[cr_run_slot(s, o)];
+    for (size_t p = 0; p < s->op[o].np; p++) {
+      ScrDyn *got = cr_plain(v, s->field[s->op[o].field + p]);
+      if (held[o] != NULL) scr_dyn_release(held[o]);
+      held[o] = got;
+      if (got == NULL) break;
+      v = got;
+    }
+    if (s->op[o].np != 0 && held[o] == NULL) {
+      why = RUN_OPERAND;
+      break;
+    }
+    at[o] = v;
+    const size_t n = 1u + s->op[o].nf;
+    part[o] = off;
+    if (off + n > w) why = RUN_OPERAND;
+    else if ((s->op[o].shape & 2u) != 0) {
+      if (v == dest) why = RUN_ARRAY; /* the source is the destination */
+    } else if (cr_run_part(s, marker, o, v, key + off, kept + s->op[o].field) != RUN_END) why = RUN_OPERAND;
+    off += n;
+  }
+  if (why == RUN_END && off != w) why = RUN_OPERAND;
+  if (why != RUN_END) {
+    cr_run_drop(kept, SCR_CR_RUN_FIELDS);
+    cr_run_drop(held, SCR_CR_RUN_OPS);
+    run_n[why]++;
+    s->idle++;
+    return i;
+  }
+  size_t k = (size_t)i;
+  for (; (double)k < end && k < dest->v.arr.len; k++) {
+    ScrDyn *old = dest->v.arr.items[k];
+    /* dropping what is there must run nothing */
+    if (old != NULL && !scr_dyn_is_hole(old) && !(old->kind == SCR_DYN_NULL || old->kind == SCR_DYN_UNDEF || old->kind == SCR_DYN_BOOL || old->kind == SCR_DYN_NUM || old->kind == SCR_DYN_STR || old->kind == SCR_DYN_BIG)) {
+      why = RUN_SLOT;
+      break;
+    }
+    for (size_t o = 0; o < s->nop && why == RUN_END; o++) {
+      if ((s->op[o].shape & 2u) == 0) continue;
+      const ScrDyn *v = cr_run_elem(at[o], k, &elem[o]);
+      why = v == NULL ? RUN_ELEM : cr_run_part(s, marker, o, v, key + part[o], own + s->op[o].field);
+    }
+    uint32_t e = s->last + 1u, n = 0;
+    size_t base = 0;
+    if (why == RUN_END) {
+      for (; n < s->used; n++, e++) {
+        if (e >= s->used) e = 0;
+        base = 1u + w + (size_t)e * (w + 1u);
+        size_t j = 0;
+        while (j < w && cr_same(key[j], it[base + j])) j++;
+        if (j == w) break;
+      }
+      if (n == s->used) why = RUN_MISS;
+    }
+    cr_run_drop(own, SCR_CR_RUN_FIELDS);
+    cr_run_drop(elem, SCR_CR_RUN_OPS);
+    if (why != RUN_END) break;
+    if (cr_audit_mode != 0) {
+      /* no turn is stored here under an audit: it runs as written. In modes 1 and 3 scr_cr_check compares it with the entry matched here,
+       * and mode 3 plants one: another entry's result put in it */
+      if (cr_audit_mode == 3 && !s->planted) {
+        for (uint32_t x = 0; x < s->used; x++) {
+          ScrDyn *other = it[1u + w + (size_t)x * (w + 1u) + w];
+          if (cr_result_equal(other, it[base + w])) continue;
+          cr_set(c, base + w, other);
+          s->planted = 1;
+          break;
+        }
+      }
+      if (cr_audit_mode != 2) {
+        s->expect = (uint8_t)(e + 1u);
+        run_n_audit++;
+        matched = true;
+      }
+      break;
+    }
+    s->last = e;
+    s->run = 0;
+    s->pause = 0;
+    cr_count(s, 1);
+    cr_n_find++;
+    cr_n_hit++;
+    run_n_turn++;
+    dest->v.arr.items[k] = scr_dyn_retain(it[base + w]);
+    scr_dyn_release(old);
+    if (s->skip != 0) {
+      k++;
+      why = RUN_PAUSE;
+      break;
+    }
+  }
+  cr_run_drop(kept, SCR_CR_RUN_FIELDS);
+  cr_run_drop(held, SCR_CR_RUN_OPS);
+  run_n[why]++;
+  if ((double)k > i || matched) s->idle = 0;
+  else s->idle++;
+  return (double)k;
 }
