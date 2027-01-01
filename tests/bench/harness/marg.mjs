@@ -46,7 +46,7 @@ const got = {}
 // split run: job J of several. Rep numbers are global ((J-1)*reps + r) so the lines of all jobs can be concatenated; the binaries swap places on odd reps.
 const job = Number(process.env.MARG_JOB || 1)
 const nodeArm = arms.filter((a) => a === 'node'), binArms = arms.filter((a) => a !== 'node')
-const order = (g) => [...nodeArm, ...(g % 2 ? [...binArms].reverse() : binArms)]
+const order = (g) => [...nodeArm, ...binArms.slice(g % binArms.length), ...binArms.slice(0, g % binArms.length)]
 for (let r = 0; r < reps; r += 1) for (const n of sizes) for (const a of order((job - 1) * reps + r)) {
   const isNode = a === 'node'
   const label = isNode ? 'node' : a.slice(0, a.indexOf(':'))
@@ -54,6 +54,9 @@ for (let r = 0; r < reps; r += 1) for (const n of sizes) for (const a of order((
   const res = await lane(cmd, n)
   console.log(`MARGRAW ${label} msgs=${n} rep=${(job - 1) * reps + r} exit=${res.code} ${Object.entries(res.out).map(([k, v]) => `${k}=${v.toFixed(2)}`).join(' ')} job=${job}`)
   for (const [ph, v] of Object.entries(res.held)) console.log(`MARGMEM ${label} ${ph} msgs=${n} rep=${(job - 1) * reps + r} job=${job} hwm_kb=${v.hwm} anon_kb=${v.anon}`)
+  // LAB: the replaced codec's own counters (last line it printed)
+  const calls = [...res.err.matchAll(/LABCODEC e enc=(\d+) dec=(\d+)/g)].at(-1)
+  console.log(`MARGCALLS ${label} msgs=${n} rep=${(job - 1) * reps + r} job=${job} enc=${calls?.[1] ?? 0} dec=${calls?.[2] ?? 0}`)
   if (res.code !== 0) console.log(`MARGERR ${label} msgs=${n} ${res.err.split('\n').find((l) => /Error/.test(l)) ?? ''}`)
   else ((got[label] ??= {})[n] ??= []).push(res.out)
 }
