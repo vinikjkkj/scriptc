@@ -5,6 +5,7 @@ p='gen.py'; s=open(p).read(); a="o.append('%s.prototype.%s = function (%s) { %s 
 assert s.count(a)==1
 open(p,'w').write(s.replace(a, "o.append('%s.prototype.%s = function %s__%s(%s) { %s }' % (name, m, name, m, p, b))"))
 PY
+mkdir -p es
 python3 -I gen.py es
 grep -c 'function Writer__uint32' es/es5.js
 cli=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js
