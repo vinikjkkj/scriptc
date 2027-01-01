@@ -13,3 +13,4 @@ console.log(proto.SenderKeyRecordStructure.encode({}).finish().length, proto.Sen
 TS
 SCRIPTC_CALLTREE=report timeout 900 node --max-old-space-size=12288 "$cli" build main.ts --provenance-sources --backend c -o a.bin > b.log 2>&1; echo "build rc=$?"
 grep -a -m40 '^CALLTREE' b.log | cut -c1-1200
+grep -a -m6 "error\|Error" b.log | cut -c1-300
