@@ -19,7 +19,7 @@ server.listen(0, () => {
     const r = c.request({ ':path': '/' + n });
     let body = '';
     r.setEncoding('utf8');
-    r.on('response', (h) => console.log(' got', h[':status'], JSON.stringify(h['x-a'])));
+    r.on('response', (h) => console.log(' got', h[':status'], JSON.stringify(h['x-a'] || 'absent')));
     r.on('data', (d) => { body += d; });
     r.on('error', (e) => console.log(' client error', e.code));
     r.on('close', () => { console.log(' client close', r.rstCode, JSON.stringify(body)); setTimeout(next, 100); });
