@@ -1,1 +1,1 @@
-export { waproto as proto } from './spec/proto/index.js'
+export { waproto as proto } from './spec/proto'
