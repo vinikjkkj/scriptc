@@ -23404,6 +23404,31 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28820-buffer-x-write-past-the-end.js": {
+   "order": [
+    "<repo>/tests/corpus/28820-buffer-x-write-past-the-end.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28821-buffer-big-write-number-past-the-end.js": {
+   "order": [
+    "<repo>/tests/corpus/28821-buffer-big-write-number-past-the-end.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28822-bytecopy-a-short-string-store-at-the-end/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28822-bytecopy-a-short-string-store-at-the-end/packet.cjs",
+    "<repo>/tests/corpus/28822-bytecopy-a-short-string-store-at-the-end/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28823-buffer-write-encoding-names-on-an-any.js": {
+   "order": [
+    "<repo>/tests/corpus/28823-buffer-write-encoding-names-on-an-any.js"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2891-regex-into-the-checked-dynamic-tree.ts": {
    "order": [
     "<repo>/tests/corpus/2891-regex-into-the-checked-dynamic-tree.ts"
