@@ -1,0 +1,15 @@
+# bundle.sh <wt>: the report alone, on zapo's real codec bundle (the report is written before lowering, so the build is cut after it)
+set -u
+cli=$PWD/$1/packages/cli/dist/main.js
+rm -rf /tmp/z; mkdir -p /tmp/z/spec
+curl -fsSL https://codeload.github.com/vinikjkkj/zapo/tar.gz/cdd1464f09f5ccd9944e501be2902a059efc8c76 | tar -xz -C /tmp --strip-components=1 --one-top-level=zt
+cp -r /tmp/zt/spec/proto /tmp/z/spec/proto
+cd /tmp/z
+printf '%s\n' '{ "compilerOptions": { "target": "ES2020", "module": "CommonJS", "moduleResolution": "Node", "strict": true, "lib": ["ES2020", "dom"] } }' > tsconfig.json
+cat > main.ts <<'TS'
+import { proto } from './spec/proto'
+console.log(proto.RecordStructure.encode({}).finish().length, proto.RecordStructure.decode(new Uint8Array(0)))
+console.log(proto.SenderKeyRecordStructure.encode({}).finish().length, proto.SenderKeyRecordStructure.decode(new Uint8Array(0)))
+TS
+SCRIPTC_CALLTREE=report timeout 900 node --max-old-space-size=12288 "$cli" build main.ts --provenance-sources --backend c -o a.bin > b.log 2>&1; echo "build rc=$?"
+grep -a -m40 '^CALLTREE' b.log | cut -c1-1200
