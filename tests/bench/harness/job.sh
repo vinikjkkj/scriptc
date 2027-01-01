@@ -113,6 +113,7 @@ for side in "${sides[@]}"; do
   fi
 done
 [ ${#arms[@]} -gt 0 ] || { echo "no binary was built"; exit 1; }
+for a in "${arms[@]}"; do f=${a#*:}; echo "BINSIZE $program $BACKEND ${a%%:*} file=$(stat -c %s "$f") text=$(size -A "$f" | awk '$1==".text"{print $2}') sha256=$(sha256sum "$f" | cut -c1-16)"; done
 # LAB (ram10): AA=1 adds the base binary again as arm base2; PEAK=1 runs peak.mjs (when the peak is, which quiet passes precede it) instead of the bench
 if [ "${AA:-0}" = 1 ]; then
   b=$BENCH_WORK/out/base/messaging-$store-$BACKEND.bin; [ -f "$b" ] || { echo "AA without a base binary"; exit 1; }
