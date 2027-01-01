@@ -322,15 +322,17 @@ jobs:
           b=$(realpath ../kept/base/zapo-rest-mysql-c.bin); c=$(realpath ../kept/cand/zapo-rest-mysql-c.bin); b2=$(realpath ../kept/base/base2.bin)
           chmod +x "$b" "$b2" "$c"; sha256sum "$b" "$b2" "$c"
           export RR_SLOW=60
-          for o in "cand base base2" "base2 cand base" "cand base2 base" "base cand base2"; do
-            set --; for x in $o; do case $x in base) set -- "$@" "base:$b";; base2) set -- "$@" "base2:$b2";; cand) set -- "$@" "cand:$c";; esac; done
-            d=$BENCH_WORK/r-${o// /-}; $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$d" --reps 1 --ir "$@" > /dev/null 2> err.txt
-            $BENCH_NODE "$BENCH_DIR/harness/report.mjs" "$d" --top 100000 > rep.txt
-            for x in base base2 cand; do cs=$(awk -v a="-- callgrind $x:" 'index($0,a)==1{p=1;next} /^-- callgrind/{p=0} p && /CloseStatement_toPacket_x25_raw/{split($0,f,"|"); print f[4]+0}' rep.txt | head -1)
-              echo "ORDER [$o] $x $(grep "^callgrind $x:" err.txt) closes=${cs:-0}"; done
-          done
-          grep -E "^-- callgrind" report.txt
-          awk '/^-- callgrind/{arm=$3} /scr_cyc|scr_collect|_trace|_visit|scr_roots|mark_gray|scan_black|collect_white/{print "COLL " arm " " $0}' report.txt > coll.txt; sed -n '1,300p' coll.txt
+          q() { mysql -h 127.0.0.1 -uroot -N -e "show global status where Variable_name in ('Com_stmt_prepare','Com_stmt_close','Com_stmt_execute','Com_reset_connection','Com_change_user')" | awk '{print $1"="$2}' | sort; }
+          for pool in 10 1; do for rep in 1 2; do for x in base base2 cand; do
+            case $x in base) bin=$b;; base2) bin=$b2;; cand) bin=$c;; esac
+            d=$BENCH_WORK/r-$pool-$rep-$x; q > s0.txt
+            ZAPO_MYSQL_POOL_SIZE=$pool timeout 900 $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$d" --reps 1 --ir "$x:$bin" > /dev/null 2> err.txt || echo "POOLRUN pool=$pool rep=$rep $x FAILED $?"
+            q > s1.txt
+            stm=$(join -t= s0.txt s1.txt | awk -F= '{printf "%s=%d ", $1, $3-$2}')
+            $BENCH_NODE "$BENCH_DIR/harness/report.mjs" "$d" --top 100000 > rep.txt || true
+            echo "POOLRUN pool=$pool rep=$rep $x $(grep "^callgrind $x:" err.txt) $stm"
+            awk -F'|' -v t="pool=$pool rep=$rep $x" '/CloseStatement_toPacket|PreparedStatementInfo_close|CloseStatement_constructor|Prepare_prepareDone|ResetConnection|unprepare/{print "SITE " t " |" $4 "|" $5}' rep.txt
+          done; done; done
 
   passes:
     if: ${{ false }}
