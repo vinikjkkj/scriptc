@@ -454,6 +454,38 @@ const BUILTIN_MEMBER_IS_GLOBAL: ReadonlySet<string> = new Set([
   "buffer.Buffer", "url.URL", "url.URLSearchParams", "util.TextEncoder", "util.TextDecoder",
 ]);
 
+/** A class instance held in a local the program declared `any` or `unknown`, read where a record of data members is expected. The program wrote a
+ * run-time cast, so the reference takes the cast's road (the record is a view of the instance), not the static projection, which copies: writes
+ * through the record were lost and later writes to the instance unseen. Only where every record member is a data field of the class whose type
+ * the member holds, so the cast accepts what the projection accepted; a method member keeps its own views. */
+function anyHeldInstanceCast(L: Lowerer, expr: ts.Identifier, value: IrExpr & { type: { kind: "object"; className: string } }): IrExpr {
+  const symbol = L.checker.getSymbolAtLocation(expr);
+  const declared = symbol === undefined ? undefined : L.checker.valueDeclarationOf(symbol);
+  if (declared === undefined || !ts.isVariableDeclaration(declared) || declared.type === undefined) return value;
+  if (declared.type.kind !== ts.SyntaxKind.AnyKeyword && declared.type.kind !== ts.SyntaxKind.UnknownKeyword) return value;
+  const wanted = L.checker.getContextualType(expr);
+  let target = wanted === undefined ? null : L.mapTypeOf(wanted);
+  const armsOf = (t: IrType): IrType[] => (t.kind === "union" ? (L.unions.get(t.unionId)?.arms ?? [t]) : [t]);
+  if (target?.kind === "union") {
+    const held = armsOf(target).filter((a) => a.kind !== "undefinedT" && a.kind !== "nullT");
+    target = held.length === 1 ? held[0]! : null;
+  }
+  if (target?.kind !== "record") return value;
+  const shape = L.shapes.get(target.shapeId);
+  const info = L.classes.get(value.type.className);
+  if (shape === undefined || info === undefined || shape.tuple === true || shape.indexValue !== undefined || shape.fields.length === 0) return value;
+  for (const f of shape.fields) {
+    const own = info.fields.get(f.name);
+    if (own === undefined || f.type.kind === "func") return value;
+    const into = armsOf(f.type);
+    if (!armsOf(own).every((a) => into.some((b) => typeEquals(a, b)))) return value;
+  }
+  const boxed = L.coerceToExpected(value, DYN);
+  if (boxed.type.kind !== "dyn") return value;
+  const cast = L.coerceToExpected(boxed, target);
+  return typeEquals(cast.type, target) ? cast : value;
+}
+
 export function lowerExpr(L: Lowerer, expr: ts.Expression): IrExpr {
     const pre = L.preLowered.size > 0 ? L.preLowered.get(expr) : undefined;
     if (pre !== undefined) return pre;
@@ -472,6 +504,7 @@ export function lowerExpr(L: Lowerer, expr: ts.Expression): IrExpr {
         const mt = L.mapTypeOf(L.typeOf(expr));
         if (mt?.kind === "bytes" && mt.elem === "u8") out = L.coerceInto(expr, out, BYTES_U8);
       }
+      if (out.kind === "varRef" && out.type.kind === "object" && ts.isIdentifier(expr)) out = anyHeldInstanceCast(L, expr, out as IrExpr & { type: { kind: "object"; className: string } });
       if (ts.isPropertyAccessExpression(expr)) markConnectOptionRead(L, expr.expression, out);
       if (LOWER_FP_ON) lowerFpAccum(expr, out);
       return out;
