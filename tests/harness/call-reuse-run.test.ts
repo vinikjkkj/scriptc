@@ -134,7 +134,7 @@ if (row === 'getter') {
 }
 if (row === 'proxy') defs[501] = new Proxy(u({ columnType: 8, flags: 0 }), { get: function (t, k) { effects++; return t[k]; } });
 if (row === 'hole') delete list[501];
-if (row === 'accessor') Object.defineProperty(list, '501', { get: function () { effects++; return u('got'); }, enumerable: true });
+if (row === 'accessor') list[501] = u({ toString: function () { effects++; return 'got'; } });
 if (row === 'bigint') list[501] = u(10n);
 if (row === 'nan') { list[501] = u(NaN); list[502] = u(0); list[503] = u(-0); list[504] = u(0); }
 if (row === 'throw') list[501] = u('boom');
@@ -169,7 +169,7 @@ const ROWS: [string, string[]][] = [
   ["getter", ["turn", "field"]],
   ["proxy", ["turn", "elem"]],
   ["hole", ["turn", "elem"]],
-  ["accessor", []],
+  ["accessor", ["turn", "elem"]],
   ["bigint", ["turn", "elem"]],
   ["nan", ["turn", "elem"]],
   ["throw", ["turn", "miss"]],
@@ -227,7 +227,7 @@ function run(built: { binary: string; entry: string; dir: string }, row: string)
   } catch {}
   const line = text.split("\n").find((l) => l.startsWith("scriptc callreuse run:")) ?? "";
   const counters = Object.fromEntries([...line.matchAll(/(\w+)=(\d+)/g)].map((x) => [x[1]!, Number(x[2])]));
-  console.log(row, line || "(no run)", ours.stderr);
+  console.log(row, text.trim() || "(no stats)", ours.stderr);
   return { ours, node, counters, line };
 }
 
