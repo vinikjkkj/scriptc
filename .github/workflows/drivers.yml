@@ -1,162 +1,27 @@
 name: drivers
-run-name: rows ${{ inputs.target }} [${{ inputs.rows }} ${{ inputs.files }}] ${{ inputs.flags }} ${{ inputs.tag }}
-
-# lab/rows: THE ROWS LANE (tools/ci-rows.sh). Named corpus rows and probe files of any commit on Node, C and LLVM, byte comparison, without
-# the full CI. The compiler under test is `target`; the runner script and its controls come from this ref.
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: Commit or branch under test
-        required: true
-      rows:
-        description: Corpus row names or numbers, space separated
-        default: ""
-      files:
-        description: Files of the target tree (probes), space separated
-        default: ""
-      flags:
-        description: "any of: san windows tsc lint baselines controls pre"
-        default: ""
-      vitest:
-        description: '"<test file> -t <name>"'
-        default: ""
-      tag:
-        description: Free text in the run name
-        default: ""
-
 permissions:
+  actions: read
   contents: read
-
 jobs:
-  rows:
-    name: rows (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ${{ fromJSON((contains(inputs.flags, 'windows') || contains(inputs.flags, 'pre')) && '["ubuntu-24.04","windows-latest"]' || '["ubuntu-24.04"]') }}
+  sizes:
+    name: binary sizes (lab)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     env:
-      ASAN_OPTIONS: detect_leaks=0
-      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/.rows-cas
-      SCRIPTC_NO_BIN_CACHE: "1"
-      SCRIPTC_PROVENANCE_CACHE: ${{ github.workspace }}/.scriptc-provenance-cache
-      SCRIPTC_CC: ${{ matrix.os == 'windows-latest' && 'zigcc' || '' }}
-      FLAGS: ${{ inputs.flags }}
-      ROWS: ${{ inputs.rows }}
-      FILES: ${{ inputs.files }}
-      VITEST_ARGS: ${{ inputs.vitest }}
-    defaults:
-      run:
-        shell: bash
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - run: git config --global core.autocrlf false && git config --global core.longpaths true
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.target }}
-          fetch-depth: 0
-      - uses: actions/checkout@v4
-        with:
-          path: .rig
-          sparse-checkout: tests/lab
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.1.3
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - if: matrix.os == 'windows-latest'
-        uses: ./.github/actions/zig
-      - run: pnpm install --frozen-lockfile --ignore-scripts
-      # the same key as ci.yml's build job, so a tree CI has built is not built again
-      - id: dist
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            packages/cli/dist
-            packages/compiler/dist
-          key: scriptc-dist-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/cli/**', 'packages/compiler/**', 'packages/runtime/**', 'tsconfig.base.json', '**/tsconfig.json', '**/package.json', 'pnpm-lock.yaml', '.node-version', '.github/workflows/ci.yml') }}
-      - name: Build (tsc of every package)
-        if: steps.dist.outputs.cache-hit != 'true' || contains(inputs.flags, 'tsc')
-        run: pnpm build
-      - uses: actions/cache/save@v4
-        if: steps.dist.outputs.cache-hit != 'true'
-        with:
-          path: |
-            packages/cli/dist
-            packages/compiler/dist
-          key: ${{ steps.dist.outputs.cache-primary-key }}
-      # One entry per runtime content and OS, written by the first rows run that has none. A new entry per run filled
-      # the repository's 10 GB and pushed main's test caches toward eviction; the runtime objects are the costly part.
-      - id: cas
-        uses: actions/cache/restore@v4
-        with:
-          path: .rows-cas
-          key: rows-cas-${{ runner.os }}-${{ hashFiles('packages/runtime/**') }}
-          restore-keys: |
-            rows-cas-${{ runner.os }}-
-      # The branch defects that only showed in a full CI: order-parity baselines, the flags-and-env table, the .text size pins (Linux and Windows).
-      - name: Pre-flight
-        if: contains(inputs.flags, 'pre')
-        env:
-          SCRIPTC_TARGET: ${{ matrix.os == 'windows-latest' && 'x86_64-windows-gnu' || '' }}
+      - name: Size the binaries of the six-program runs
         run: |
-          # -t that matches nothing is a green run, so the number that ran is checked
-          need() { local want=$1; shift; local out rc=0; out=$(NO_COLOR=1 pnpm exec vitest run "$@" 2>&1) || rc=$?
-            echo "$out"; [ $rc = 0 ] || return $rc
-            local ran; ran=$(echo "$out" | sed -n 's/^ *Tests .*[^0-9]\([0-9]\+\) passed.*/\1/p' | tail -1)
-            total=$((total + ${ran:-0}))
-            [ "${ran:-0}" -ge "$want" ] || { echo "pre-flight: $want tests expected, ${ran:-0} ran: $*"; return 1; }; }
-          pins='regex-free programs never reference|does not change emitted C'
-          failed=0; total=0
-          if [ "$RUNNER_OS" = Windows ]; then
-            need 2 tests/harness/regex.test.ts tests/harness/island.test.ts -t "$pins" || failed=1
-          else
-            need 3 tests/harness/regex.test.ts tests/harness/island.test.ts packages/compiler/test/ts7/order-parity.test.ts -t "$pins|baseline accounting" || failed=1
-            need 1 tests/harness/flags-env-doc.test.ts || failed=1
-          fi
-          # ci-rows.sh demands this line with its expected number: a run without this step is not a green pre-flight
-          echo "PRE-FLIGHT-CHECKS: $total"
-          exit $failed
-      - name: Controls (each must fire)
-        if: contains(inputs.flags, 'controls') && matrix.os != 'windows-latest'
-        run: bash .rig/tests/lab/controls.sh .rig/tests/lab/rows.mjs
-      - name: Rows
-        if: inputs.rows != '' || inputs.files != ''
-        run: |
-          extra=(); case " $FLAGS " in *" san "*) extra=(--san) ;; esac
-          node .rig/tests/lab/rows.mjs --rows "$ROWS" --files "$FILES" "${extra[@]}"
-      - uses: actions/cache/save@v4
-        if: always() && steps.cas.outputs.cache-hit != 'true' && (inputs.rows != '' || inputs.files != '')
-        with:
-          path: .rows-cas
-          key: rows-cas-${{ runner.os }}-${{ hashFiles('packages/runtime/**') }}
-      - name: ESLint on the touched sources
-        if: (success() || failure()) && contains(inputs.flags, 'lint') && matrix.os != 'windows-latest'
-        run: |
-          base=$(git merge-base HEAD origin/main)
-          mapfile -t f < <(git diff --name-only --diff-filter=d "$base" HEAD -- 'packages/compiler/src/*.ts' 'packages/cli/src/*.ts')
-          echo "eslint over ${#f[@]} files touched since $base"
-          [ ${#f[@]} = 0 ] || pnpm exec eslint "${f[@]}"
-      - name: Vitest
-        if: (success() || failure()) && inputs.vitest != ''
-        run: |
-          if [ "${FLAGS/san/}" != "$FLAGS" ]; then
-            if [ "$RUNNER_OS" = Windows ]; then echo "vitest runs WITHOUT san on Windows: zig cc cannot link ASan"
-            else export SCRIPTC_SAN=1; fi
-          fi
-          if [[ $VITEST_ARGS == *" -t "* ]]; then pnpm exec vitest run "${VITEST_ARGS%% -t *}" -t "${VITEST_ARGS#* -t }"
-          else pnpm exec vitest run $VITEST_ARGS; fi
-      - name: Order-parity baselines (additive)
-        if: (success() || failure()) && contains(inputs.flags, 'baselines') && matrix.os != 'windows-latest'
-        run: |
-          case " $FLAGS " in *" controls "*) node .rig/tests/lab/baselines.mjs --control ;; esac
-          node .rig/tests/lab/baselines.mjs
-      - uses: actions/upload-artifact@v4
-        if: (success() || failure()) && contains(inputs.flags, 'baselines') && matrix.os != 'windows-latest'
-        with:
-          name: baselines
-          path: .baselines
-          include-hidden-files: true
+          set -euo pipefail
+          for run in 53079735989 53079742630; do
+            for p in messaging-redis messaging-mysql messaging-postgres messaging-sqlite messaging-memory rest; do
+              d=bins/$run/$p
+              gh run download "$run" -R "$GITHUB_REPOSITORY" -n "bench-$p-bin" -D "$d"
+              find "$d" -type f -name '*.bin' | sort | while read -r f; do
+                echo "SIZE run=$run program=$p file=${f#$d/} bytes=$(stat -c %s "$f") text=$(size "$f" | awk 'NR==2{print $1}')"
+              done
+              rm -rf "$d"
+            done
+          done
