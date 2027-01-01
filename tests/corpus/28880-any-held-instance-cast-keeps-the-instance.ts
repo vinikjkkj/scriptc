@@ -18,7 +18,7 @@ function stored(): { held: any; view: Row } {
 const w = stored();
 const v: Row = w.view;
 v.a = "direct";
-w.held.b = 9;
+(w.held as Box).b = 9;
 console.log(v.a, w.held.a, v.b, w.held.b, v === (w.held as Row));
 console.log(v);
 
@@ -26,7 +26,7 @@ function asserted(): void {
   const held: any = new Box();
   const view = held as Row;
   view.a = "asserted";
-  held.b = 2;
+  (held as Box).b = 2;
   console.log(view.a, held.a, view.b);
 }
 asserted();
@@ -47,7 +47,7 @@ function returned(): void {
   const give = (): Row => held;
   const r = give();
   r.b = 3;
-  held.a = "later";
+  (held as Box).a = "later";
   console.log(held.b, r.a);
 }
 returned();
@@ -56,7 +56,7 @@ function listed(): void {
   const held: any = new Box();
   const rows: Row[] = [held];
   rows[0]!.a = "listed";
-  held.d = 5;
+  (held as Box).d = 5;
   console.log(held.a, rows[0]!.d);
 }
 listed();
