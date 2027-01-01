@@ -459,7 +459,7 @@ class Tree {
     const entry = this.unit(this.root);
     for (let round = 0; round < 50; round++) {
       this.changed = false;
-      for (const u of [...this.units.values()]) this.body(u);
+      for (const u of this.units.values()) this.body(u); // a function found now is walked this round
       if (!this.changed) break;
       if (round === 49) throw new Refusal("no fixed point", this.root.fn!);
     }
