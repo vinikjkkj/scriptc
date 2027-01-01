@@ -2634,6 +2634,7 @@ function lowerOptionalDefaultArg(
    *
    *   out = []; n = a.length;
    *   for (i = 0; i < n; i++) {
+   *     if (!(i in a)) continue;   // a hole, or an index the callback shrank away
    *     r = f(a[i]); m = r.length;
    *     for (j = 0; j < m; j++) out.push(r[j]);
    *   }
@@ -2682,27 +2683,33 @@ function lowerOptionalDefaultArg(
     const body: IrStmt[] = [
       { kind: "varDecl", localId: "out.0", init: { kind: "arrayLit", elems: [], type: fnRet, loc }, loc },
       readLenStmt(arrT, loc),
-      countedForLoop(loc, [
-        {
-          kind: "varDecl",
-          localId: "r.0",
-          init: {
-            kind: "callValue",
-            callee: ref("f.0", fnT),
-            args: [getElemExpr(arrT, elem, loc), ref("i.0", F64), ref("a.0", arrT)].slice(0, arity),
-            type: fnRet,
+      countedForLoop(loc, [{
+        kind: "if",
+        cond: { kind: "arrIntrinsic", method: "hasSlot", receiver: ref("a.0", arrT), args: [ref("i.0", F64)], type: BOOL, loc },
+        then: [
+          {
+            kind: "varDecl",
+            localId: "r.0",
+            init: {
+              kind: "callValue",
+              callee: ref("f.0", fnT),
+              args: [getElemExpr(arrT, elem, loc), ref("i.0", F64), ref("a.0", arrT)].slice(0, arity),
+              type: fnRet,
+              loc,
+            },
             loc,
           },
-          loc,
-        },
-        {
-          kind: "varDecl",
-          localId: "m.0",
-          init: { kind: "arrIntrinsic", method: "length", receiver: ref("r.0", fnRet), args: [], type: F64, loc },
-          loc,
-        },
-        innerLoop,
-      ]),
+          {
+            kind: "varDecl",
+            localId: "m.0",
+            init: { kind: "arrIntrinsic", method: "length", receiver: ref("r.0", fnRet), args: [], type: F64, loc },
+            loc,
+          },
+          innerLoop,
+        ],
+        else_: null,
+        loc,
+      }]),
       { kind: "return", value: ref("out.0", fnRet), loc },
     ];
     L.liftedFns.push({
