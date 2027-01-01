@@ -547,13 +547,13 @@ const write = (m: any): Uint8Array => encodeRec(m, new BufferWriter()).finish()
 const read = (b: Uint8Array): any => decodeRec(new BufferReader(b), b.length)
 // the guard: constructors, prototypes and functions of the tree as they were at the first call, compared at every root call
 const CTORS = (): any[] => {
-  const R: any = proto.RecordStructure as any
-  const S: any = proto.SessionStructure as any
+  const R: any = holder.labNS.RecordStructure
+  const S: any = holder.labNS.SessionStructure
   return [R, S, S.Chain, S.Chain.ChainKey, S.Chain.MessageKey, S.PendingPreKey, S.PendingKeyExchange]
 }
 const FNS = (): any[] => {
-  const R: any = proto.RecordStructure as any
-  const S: any = proto.SessionStructure as any
+  const R: any = holder.labNS.RecordStructure
+  const S: any = holder.labNS.SessionStructure
   const c: any = [R, S, S.Chain, S.Chain.ChainKey, S.Chain.MessageKey, S.PendingPreKey, S.PendingKeyExchange]
   const P: any = R.labReader
   const B: any = R.labBufferReader
@@ -607,7 +607,7 @@ export function labInstall(): void {
   holder.labReader.create(Buffer.alloc(0)) // the create function replaces itself on its first use
   made = FNS()
   if (REPLACE) {
-    const S: any = proto.SessionStructure as any
+    const S: any = holder.labNS.SessionStructure
     const old: any = S.decode
     S.decode = (a: any, b: any, c: any, d: any, e: any): any => old(a, b, c, d, e)
   }
