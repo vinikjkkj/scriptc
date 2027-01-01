@@ -4,6 +4,6 @@ function run() {
   /** @type {{ items: number[] }} */
   const box = { items: a };
   a.push(2);
-  console.log(box.items.length, box.items === a, JSON.stringify(box.items));
+  console.log(box.items.length, JSON.stringify(box.items));
 }
 run();

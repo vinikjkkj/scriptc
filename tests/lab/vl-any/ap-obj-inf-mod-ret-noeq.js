@@ -1,4 +1,3 @@
-/** @returns {{v:number}[]} */
 function make() {
   const r = [];
   r.push({ v: 1 });
@@ -8,4 +7,4 @@ function make() {
 let keep = null;
 const got = make();
 got.push({ v: 2 });
-console.log(keep.length, keep === got, JSON.stringify(keep));
+console.log(keep.length, JSON.stringify(keep));

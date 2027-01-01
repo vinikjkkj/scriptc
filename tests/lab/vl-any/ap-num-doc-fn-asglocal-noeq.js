@@ -6,6 +6,6 @@ function run() {
   b = a;
   b.push(2);
   a.push(3);
-  console.log(a.length, b.length, b === a, JSON.stringify(a));
+  console.log(a.length, b.length, JSON.stringify(a));
 }
 run();
