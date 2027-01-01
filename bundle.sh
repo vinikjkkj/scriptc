@@ -7,10 +7,11 @@ cp -r /tmp/zt/spec/proto /tmp/z/spec/proto
 cd /tmp/z
 printf '%s\n' '{ "compilerOptions": { "target": "ES2020", "module": "CommonJS", "moduleResolution": "Node", "strict": true, "lib": ["ES2020", "dom"] } }' > tsconfig.json
 cat > main.ts <<'TS'
-import { proto } from './spec/proto'
+import { waproto as proto } from './spec/proto'
 console.log(proto.RecordStructure.encode({}).finish().length, proto.RecordStructure.decode(new Uint8Array(0)))
 console.log(proto.SenderKeyRecordStructure.encode({}).finish().length, proto.SenderKeyRecordStructure.decode(new Uint8Array(0)))
 TS
 SCRIPTC_CALLTREE=report timeout 900 node --max-old-space-size=12288 "$cli" build main.ts --provenance-sources --backend c -o a.bin > b.log 2>&1; echo "build rc=$?"
 grep -a -m40 '^CALLTREE' b.log | cut -c1-1200
 grep -a -m6 "error\|Error" b.log | cut -c1-300
+grep -a -q "^CALLTREE files" b.log || { echo "NO REPORT"; exit 1; }
