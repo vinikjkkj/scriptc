@@ -14086,7 +14086,7 @@ bool scr_dyn_prim_instanceof(const ScrDyn *v, double which) {
 }
 
 /* LAB (viewlayout) */
-extern int lab_loop, lab_all;
+extern int lab_loop, lab_io;
 extern unsigned long long lab_calls, lab_turns, lab_partial, lab_refused, lab_io_bytes, lab_io_other, lab_io_obj, lab_io_off;
 ScrDyn *lab_buffer_ctor = NULL;
 static bool lab_no_symbols(ScrDyn *fn) {
@@ -14150,7 +14150,7 @@ bool scr_dyn_instance_of(const ScrDyn *v, ScrDyn *fn) {
     scr_throw_error_msg(SCR_ERR_TYPE, msg, sizeof msg - 1);
     return false;
   }
-  if (lab_all && fn == lab_buffer_ctor) {
+  if (lab_io && fn == lab_buffer_ctor) {
     if (lab_no_symbols(fn)) {
       if (v->kind == SCR_DYN_BYTES) { lab_io_bytes++; return v->v.bytes->flavor == SCR_BF_BUFFER; }
       if (v->kind != SCR_DYN_OBJ) { lab_io_other++; return false; }
