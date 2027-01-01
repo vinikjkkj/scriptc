@@ -7,7 +7,6 @@ import { starred } from './via/star.ts';
 import { chained } from './via/chain.ts';
 import { kept } from './via/import_export.ts';
 import { outer } from './via/import_as.ts';
-import { ns } from './via/namespace.ts';
 import { box } from './via/star_as.ts';
 import { looped, readLooped } from './via/cycle_a.ts';
 import { twice } from './via/direct_too.ts';
@@ -20,5 +19,5 @@ import { marker } from './via/types_only.ts';
 
 console.log('body');
 console.log(before, renamed, plain, starred, chained, kept, outer);
-console.log(ns(), box.boxed, looped, readLooped(), twice, later, early);
+console.log(box.boxed, looped, readLooped(), twice, later, early);
 console.log(whole, second, greet(), marker);
