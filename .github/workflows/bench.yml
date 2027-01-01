@@ -285,7 +285,7 @@ jobs:
   build:
     name: build ${{ matrix.program }} ${{ matrix.side }}
     needs: plan
-    if: ${{ false }}
+    if: ${{ inputs.split != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -347,6 +347,14 @@ jobs:
         run: |
           set -o pipefail
           bash tests/bench/harness/split.sh build ${{ matrix.side }} "${{ matrix.program }}"
+      - name: Census control (a graph held by a timer, then not)
+        working-directory: benchsrc
+        run: |
+          set -o pipefail
+          node ../wt/packages/cli/dist/main.js build tests/bench/harness/cycsim-control.js --backend llvm -o "$RUNNER_TEMP/ctl"
+          SCR_CYCSIM=1 SCR_CYCSIM_V=1 "$RUNNER_TEMP/ctl" > "$RUNNER_TEMP/ctl.out" 2> "$RUNNER_TEMP/ctl.err"
+          cat "$RUNNER_TEMP/ctl.out"
+          awk '/CONTROL armed-done/{a=1} /CONTROL cleared-done/{c=1} /^CYCSIM pass=/{ k = a ? (c ? "after" : "cleared") : "armed"; if (n[k]++ < 4) print "CTL", k, $0 } /^CONTROL/{print} END{for (k in n) print "CTLN", k, n[k]}' "$RUNNER_TEMP/ctl.err"
       - uses: actions/upload-artifact@v4
         with:
           name: split-${{ matrix.program }}-${{ matrix.side }}-bin
@@ -370,7 +378,7 @@ jobs:
   pairs:
     name: pairs ${{ matrix.program }} ${{ matrix.job }}
     needs: [plan, build]
-    if: ${{ false }}
+    if: ${{ inputs.split != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -457,7 +465,7 @@ jobs:
           MARG_PAIRS: ${{ needs.plan.outputs.pairs }}
         run: |
           set -o pipefail
-          bash tests/bench/harness/split.sh marg "${{ matrix.program }}"
+          bash tests/bench/harness/split.sh census "${{ matrix.program }}" | tee census.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -465,43 +473,6 @@ jobs:
           path: bench-work/marg-*.txt
           if-no-files-found: ignore
           retention-days: 14
-
-  ledger:
-    name: reledger ${{ matrix.program }}
-    needs: [plan]
-    if: ${{ inputs.split != '' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      actions: read
-    strategy:
-      fail-fast: false
-      matrix:
-        program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: tests/bench/harness
-      - uses: actions/download-artifact@v4
-        with:
-          name: split-${{ matrix.program }}-ledger
-          path: lg
-          run-id: 53057623478
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: split-${{ matrix.program }}-cand-c
-          path: kept
-          run-id: 53049906862
-          github-token: ${{ github.token }}
-      - name: Ledger again
-        run: |
-          set -o pipefail
-          mkdir -p c && tar -C c -xzf kept/c-cand.tar.gz
-          for ph in send_1to1 send_group recv_1to1 recv_group; do
-            python3 tests/bench/harness/ledger.py "lg/perf/$ph" lg/modmap.txt c 200 burst 2000 5000 | sed "s/^/$ph /"
-          done
 
   table:
     name: MARGTAB ${{ matrix.program }}

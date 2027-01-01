@@ -7,7 +7,7 @@
 set -eu
 . "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 step=${1:?step}; shift
-if [ "$step" != marg ] && [ "$step" != ledger ]; then side=${1:?side}; shift; fi
+if [ "$step" != marg ] && [ "$step" != ledger ] && [ "$step" != census ]; then side=${1:?side}; shift; fi
 if [ "$step" = extra ]; then kind=${1:?kind}; shift; fi
 program=${1:?program}; store=${program#messaging-}
 [ "$program" != rest ] || { echo "split runs are for the messaging programs"; exit 2; }
@@ -37,6 +37,15 @@ case "$step" in
     mkdir -p "$BENCH_WORK/out/base2"; cp "$BENCH_WORK/out/cand/$bin" "$BENCH_WORK/out/base2/$bin"; chmod +x "$BENCH_WORK/out/cand/$bin" "$BENCH_WORK/out/base2/$bin"
     arms+=("base:$BENCH_WORK/out/cand/$bin" "cand:$BENCH_WORK/out/base2/$bin")
     $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" "${sizes//+/,}" "$MARG_PAIRS" "$store" "${arms[@]}" | tee -a "$BENCH_WORK/marg-$MARG_JOB.txt" ;;
+  census)
+    x=$BENCH_WORK/out/cand/$bin; chmod +x "$x"
+    for ph in send_group send_1to1 recv_1to1; do
+      for n in 1000 3000; do
+        $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$store"
+        (cd "$TREE" && SCR_CYCSIM=${CYC_EVERY:-20} ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=$n ZAPO_BENCH_SCENARIOS=$ph "$x" > /dev/null 2> "$ART/cyc-$ph-$n.err")
+        echo "CENSUS $ph msgs=$n"; python3 "$BENCH_DIR/harness/cycsim-names.py" "$x" "$ART/cyc-$ph-$n.err" | sed "s/^/$ph $n /"
+      done
+    done ;;
   ledger)
     store=${program#messaging-}; x=$BENCH_WORK/out/cand/$bin; chmod +x "$x"
     mkdir -p "$BENCH_WORK/kept"; tar -C "$BENCH_WORK/kept" -xzf "$BENCH_WORK/c/c-cand.tar.gz"
