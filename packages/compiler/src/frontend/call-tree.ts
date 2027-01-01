@@ -950,7 +950,9 @@ function nameable(run: Startup, sf: ts.SourceFile, target: Obj): string | null {
     let p: ts.Node = x.parent;
     while (ts.isParenthesizedExpression(p)) (x = p), (p = p.parent);
     if (ts.isPropertyAccessExpression(p) || ts.isVariableDeclaration(p)) return;
-    if (isFnNode(p)) return ts.isBlock(x) ? undefined : fail("returned by an arrow", n);
+    // A function's own name is a declaration; an arrow's body expression is a return.
+    if (ts.isArrowFunction(p) && p.body === x) return fail("returned by an arrow", n);
+    if (isFnNode(p)) return;
     if (ts.isIfStatement(p) || ts.isPrefixUnaryExpression(p)) return;
     if (ts.isCallExpression(p)) {
       // A followed call binds the value to a parameter, read with that activation.
