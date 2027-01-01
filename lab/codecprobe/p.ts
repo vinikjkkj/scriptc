@@ -3,8 +3,12 @@
 import { proto } from './proto'
 const ARM = 'd'
 const REPLACE = process.env.LABCODEC_REPLACE === '1'
-class Leave {}
-const LEAVE = new Leave()
+let leaving = false
+const LEAVE = new Error('lab: leave')
+function leave(): Error {
+  leaving = true
+  return LEAVE
+}
 let nLeft = 0
 const CHECK = process.env.LABCODEC_CHECK === '1'
 const PLANT = process.env.LABCODEC_PLANT === '1'
@@ -177,7 +181,7 @@ class Reader {
   uint32(): number {
     const b = this.buf
     let p = this.pos
-    if (p >= this.len) throw LEAVE
+    if (p >= this.len) throw leave()
     let v = (b[p] & 127) >>> 0
     if (b[p++] < 128) {
       this.pos = p
@@ -191,13 +195,13 @@ class Reader {
         return v
       }
       s += 7
-      if (p >= this.len || s > 28) throw LEAVE
+      if (p >= this.len || s > 28) throw leave()
     }
   }
   bytes(): Uint8Array {
     const n = this.uint32()
     const s = this.pos
-    if (s + n > this.len) throw LEAVE
+    if (s + n > this.len) throw leave()
     this.pos = s + n
     return this.buf.subarray(s, s + n)
   }
@@ -206,7 +210,7 @@ class BufferReader extends Reader {
   override bytes(): Uint8Array {
     const n = this.uint32()
     const s = this.pos
-    if (s + n > this.len) throw LEAVE
+    if (s + n > this.len) throw leave()
     this.pos = s + n
     return this.buf.subarray(s, Math.min(s + n, this.len))
   }
@@ -223,17 +227,17 @@ function decodeChainKey(r: Reader, len: number): any {
     const tag = r.uint32()
     switch (tag >>> 3) {
       case 1:
-        if ((tag & 7) !== 0) throw LEAVE
+        if ((tag & 7) !== 0) throw leave()
         m.index = r.uint32()
         m._index = 'index'
         break
       case 2:
-        if ((tag & 7) !== 2) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
         m.key = r.bytes()
         m._key = 'key'
         break
       default:
-        throw LEAVE
+        throw leave()
     }
   }
   return m
@@ -252,27 +256,27 @@ function decodeMessageKey(r: Reader, len: number): any {
     const tag = r.uint32()
     switch (tag >>> 3) {
       case 1:
-        if ((tag & 7) !== 0) throw LEAVE
+        if ((tag & 7) !== 0) throw leave()
         m.index = r.uint32()
         m._index = 'index'
         break
       case 2:
-        if ((tag & 7) !== 2) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
         m.cipherKey = r.bytes()
         m._cipherKey = 'cipherKey'
         break
       case 3:
-        if ((tag & 7) !== 2) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
         m.macKey = r.bytes()
         m._macKey = 'macKey'
         break
       case 4:
-        if ((tag & 7) !== 2) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
         m.iv = r.bytes()
         m._iv = 'iv'
         break
       default:
-        throw LEAVE
+        throw leave()
     }
   }
   return m
@@ -291,28 +295,28 @@ function decodeChain(r: Reader, len: number): any {
     const tag = r.uint32()
     switch (tag >>> 3) {
       case 1:
-        if ((tag & 7) !== 2) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
         m.senderRatchetKey = r.bytes()
         m._senderRatchetKey = 'senderRatchetKey'
         break
       case 2:
-        if ((tag & 7) !== 2) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
         m.senderRatchetKeyPrivate = r.bytes()
         m._senderRatchetKeyPrivate = 'senderRatchetKeyPrivate'
         break
       case 3:
-        if ((tag & 7) !== 2) throw LEAVE
-        if (Object.prototype.hasOwnProperty.call(m, 'chainKey')) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
+        if (Object.prototype.hasOwnProperty.call(m, 'chainKey')) throw leave()
         m.chainKey = decodeChainKey(r, r.uint32())
         m._chainKey = 'chainKey'
         break
       case 4:
-        if ((tag & 7) !== 2) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
         if (!(m.messageKeys && m.messageKeys.length)) m.messageKeys = []
         m.messageKeys.push(decodeMessageKey(r, r.uint32()))
         break
       default:
-        throw LEAVE
+        throw leave()
     }
   }
   return m
@@ -332,32 +336,32 @@ function decodePendingPreKey(r: Reader, len: number): any {
     const tag = r.uint32()
     switch (tag >>> 3) {
       case 1:
-        if ((tag & 7) !== 0) throw LEAVE
+        if ((tag & 7) !== 0) throw leave()
         m.preKeyId = r.uint32()
         m._preKeyId = 'preKeyId'
         break
       case 2:
-        if ((tag & 7) !== 2) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
         m.baseKey = r.bytes()
         m._baseKey = 'baseKey'
         break
       case 3:
-        if ((tag & 7) !== 0) throw LEAVE
+        if ((tag & 7) !== 0) throw leave()
         m.signedPreKeyId = r.uint32() | 0
         m._signedPreKeyId = 'signedPreKeyId'
         break
       case 4:
-        if ((tag & 7) !== 0) throw LEAVE
+        if ((tag & 7) !== 0) throw leave()
         m.kyberPreKeyId = r.uint32()
         m._kyberPreKeyId = 'kyberPreKeyId'
         break
       case 5:
-        if ((tag & 7) !== 2) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
         m.kyberCiphertext = r.bytes()
         m._kyberCiphertext = 'kyberCiphertext'
         break
       default:
-        throw LEAVE
+        throw leave()
     }
   }
   return m
@@ -379,42 +383,42 @@ function decodePendingKeyExchange(r: Reader, len: number): any {
     const tag = r.uint32()
     switch (tag >>> 3) {
       case 1:
-        if ((tag & 7) !== 0) throw LEAVE
+        if ((tag & 7) !== 0) throw leave()
         m.sequence = r.uint32()
         m._sequence = 'sequence'
         break
       case 2:
-        if ((tag & 7) !== 2) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
         m.localBaseKey = r.bytes()
         m._localBaseKey = 'localBaseKey'
         break
       case 3:
-        if ((tag & 7) !== 2) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
         m.localBaseKeyPrivate = r.bytes()
         m._localBaseKeyPrivate = 'localBaseKeyPrivate'
         break
       case 4:
-        if ((tag & 7) !== 2) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
         m.localRatchetKey = r.bytes()
         m._localRatchetKey = 'localRatchetKey'
         break
       case 5:
-        if ((tag & 7) !== 2) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
         m.localRatchetKeyPrivate = r.bytes()
         m._localRatchetKeyPrivate = 'localRatchetKeyPrivate'
         break
       case 7:
-        if ((tag & 7) !== 2) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
         m.localIdentityKey = r.bytes()
         m._localIdentityKey = 'localIdentityKey'
         break
       case 8:
-        if ((tag & 7) !== 2) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
         m.localIdentityKeyPrivate = r.bytes()
         m._localIdentityKeyPrivate = 'localIdentityKeyPrivate'
         break
       default:
-        throw LEAVE
+        throw leave()
     }
   }
   return m
@@ -442,75 +446,75 @@ function decodeSession(r: Reader, len: number): any {
     const tag = r.uint32()
     switch (tag >>> 3) {
       case 1:
-        if ((tag & 7) !== 0) throw LEAVE
+        if ((tag & 7) !== 0) throw leave()
         m.sessionVersion = r.uint32()
         m._sessionVersion = 'sessionVersion'
         break
       case 2:
-        if ((tag & 7) !== 2) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
         m.localIdentityPublic = r.bytes()
         m._localIdentityPublic = 'localIdentityPublic'
         break
       case 3:
-        if ((tag & 7) !== 2) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
         m.remoteIdentityPublic = r.bytes()
         m._remoteIdentityPublic = 'remoteIdentityPublic'
         break
       case 4:
-        if ((tag & 7) !== 2) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
         m.rootKey = r.bytes()
         m._rootKey = 'rootKey'
         break
       case 5:
-        if ((tag & 7) !== 0) throw LEAVE
+        if ((tag & 7) !== 0) throw leave()
         m.previousCounter = r.uint32()
         m._previousCounter = 'previousCounter'
         break
       case 6:
-        if ((tag & 7) !== 2) throw LEAVE
-        if (Object.prototype.hasOwnProperty.call(m, 'senderChain')) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
+        if (Object.prototype.hasOwnProperty.call(m, 'senderChain')) throw leave()
         m.senderChain = decodeChain(r, r.uint32())
         m._senderChain = 'senderChain'
         break
       case 7:
-        if ((tag & 7) !== 2) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
         if (!(m.receiverChains && m.receiverChains.length)) m.receiverChains = []
         m.receiverChains.push(decodeChain(r, r.uint32()))
         break
       case 8:
-        if ((tag & 7) !== 2) throw LEAVE
-        if (Object.prototype.hasOwnProperty.call(m, 'pendingKeyExchange')) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
+        if (Object.prototype.hasOwnProperty.call(m, 'pendingKeyExchange')) throw leave()
         m.pendingKeyExchange = decodePendingKeyExchange(r, r.uint32())
         m._pendingKeyExchange = 'pendingKeyExchange'
         break
       case 9:
-        if ((tag & 7) !== 2) throw LEAVE
-        if (Object.prototype.hasOwnProperty.call(m, 'pendingPreKey')) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
+        if (Object.prototype.hasOwnProperty.call(m, 'pendingPreKey')) throw leave()
         m.pendingPreKey = decodePendingPreKey(r, r.uint32())
         m._pendingPreKey = 'pendingPreKey'
         break
       case 10:
-        if ((tag & 7) !== 0) throw LEAVE
+        if ((tag & 7) !== 0) throw leave()
         m.remoteRegistrationId = r.uint32()
         m._remoteRegistrationId = 'remoteRegistrationId'
         break
       case 11:
-        if ((tag & 7) !== 0) throw LEAVE
+        if ((tag & 7) !== 0) throw leave()
         m.localRegistrationId = r.uint32()
         m._localRegistrationId = 'localRegistrationId'
         break
       case 12:
-        if ((tag & 7) !== 0) throw LEAVE
+        if ((tag & 7) !== 0) throw leave()
         m.needsRefresh = r.uint32() !== 0
         m._needsRefresh = 'needsRefresh'
         break
       case 13:
-        if ((tag & 7) !== 2) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
         m.aliceBaseKey = r.bytes()
         m._aliceBaseKey = 'aliceBaseKey'
         break
       default:
-        throw LEAVE
+        throw leave()
     }
   }
   return m
@@ -527,18 +531,18 @@ function decodeRec(r: Reader, len: number): any {
     const tag = r.uint32()
     switch (tag >>> 3) {
       case 1:
-        if ((tag & 7) !== 2) throw LEAVE
-        if (Object.prototype.hasOwnProperty.call(m, 'currentSession')) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
+        if (Object.prototype.hasOwnProperty.call(m, 'currentSession')) throw leave()
         m.currentSession = decodeSession(r, r.uint32())
         m._currentSession = 'currentSession'
         break
       case 2:
-        if ((tag & 7) !== 2) throw LEAVE
+        if ((tag & 7) !== 2) throw leave()
         if (!(m.previousSessions && m.previousSessions.length)) m.previousSessions = []
         m.previousSessions.push(decodeSession(r, r.uint32()))
         break
       default:
-        throw LEAVE
+        throw leave()
     }
   }
   return m
@@ -590,7 +594,8 @@ export function labInstall(): void {
     try {
       out = read(b as Uint8Array)
     } catch (e: any) {
-      if (!(e instanceof Leave)) throw e
+      if (!leaving) throw e
+      leaving = false
       nLeft += 1
       note()
       return origDecode(b)
