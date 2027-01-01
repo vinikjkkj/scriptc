@@ -4032,10 +4032,13 @@ function activationsOf(L: Lowerer, sf: ts.SourceFile): Map<ts.Node, number> {
         const p: ts.Node | undefined = n.parent;
         // `import { x } from` then `export { x }`: the local export reads the binding (the checker answers the
         // export's own symbol for it, so no symbol comparison applies).
-        if (p !== undefined && ts.isExportSpecifier(p) && !p.isTypeOnly && !p.parent.parent.isTypeOnly &&
-          p.parent.parent.moduleSpecifier === undefined && (p.propertyName ?? p.name) === n) {
-          found = true;
-          return;
+        if (p !== undefined && ts.isExportSpecifier(p)) {
+          const spec = p as ts.ExportSpecifier;
+          const decl = spec.parent.parent as ts.ExportDeclaration;
+          if (!spec.isTypeOnly && !decl.isTypeOnly && decl.moduleSpecifier === undefined && (spec.propertyName ?? spec.name) === n) {
+            found = true;
+            return;
+          }
         }
         if (p === undefined || (!ts.isImportSpecifier(p) && !ts.isImportClause(p))) {
           const s2 = L.checker.getSymbolAtLocation(n);
