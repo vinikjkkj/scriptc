@@ -1,5 +1,5 @@
-import { decodeSignalSessionRecord, encodeSignalSessionRecord } from '@signal/session/encoding'
-import type { SignalSessionRecord } from '@signal/types'
+import { decodeSignalSessionRecord, encodeSignalSessionRecord } from 'zapo-js/signal'
+import type { SignalSessionRecord } from 'zapo-js/signal'
 
 const k = (n: number, v: number): Uint8Array => new Uint8Array(Buffer.alloc(n, v))
 const rec: SignalSessionRecord = {
