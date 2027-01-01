@@ -1,6 +1,6 @@
 // lab arm E (never lands): the es5mix2 form (lab/cpucore-loop tests/bench/harness/ceil/es5mix2.ts): Reader, Writer, Op and State with typed fields,
 // method parameters and messages untyped, the generated message constructors kept
-import { waproto as proto } from './spec/proto/index.js'
+import { proto } from './proto.ts'
 const ARM = 'd'
 const REPLACE = process.env.LABCODEC_REPLACE === '1'
 class Leave {}
