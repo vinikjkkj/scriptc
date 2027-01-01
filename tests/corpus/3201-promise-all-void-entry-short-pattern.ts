@@ -15,10 +15,12 @@
 // and the position's payload is the unit-only union the checker already
 // spells for a `void` tuple FIELD.
 
+// The two delays of each race are more than 200 ms apart: the order must not depend on a stall between the creation of
+// two timers.
 const order: string[] = [];
 
 async function pad(x: number): Promise<Uint8Array> {
-  await new Promise<void>((r) => setTimeout(r, 20));
+  await new Promise<void>((r) => setTimeout(r, 220));
   order[order.length] = "pad";
   return new Uint8Array([x, x + 1]);
 }
@@ -37,7 +39,7 @@ async function main(): Promise<void> {
 
   // A entrada void tambem REJEITA -- e a primeira NO TEMPO ganha.
   const slowValue = async (): Promise<number> => {
-    await new Promise<void>((r) => setTimeout(r, 40));
+    await new Promise<void>((r) => setTimeout(r, 240));
     throw new Error("slow-value");
   };
   const fastVoid = async (): Promise<void> => {

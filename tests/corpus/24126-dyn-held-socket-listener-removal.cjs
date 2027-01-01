@@ -3,14 +3,26 @@
 const Net = require("net");
 const events = [];
 const holder = {};
+// No step waits on a clock: the client removes its listeners after the first answer reached them, and only then asks for "b".
 const server = Net.createServer((sock) => {
-  sock.on("data", (d) => { sock.write("a" + d.toString()); setTimeout(() => { sock.write("b"); sock.end(); }, 20); });
+  sock.on("data", (d) => {
+    if (d.toString() === "x") sock.write("a" + d.toString());
+    else { sock.write("b"); sock.end(); }
+  });
 });
 server.listen(0, "127.0.0.1", () => {
   holder.stream = Net.connect(server.address().port, "127.0.0.1");
   const first = (d) => events.push("first:" + d.toString());
   const second = (d) => events.push("second:" + d.toString());
-  const third = (d) => events.push("third:" + d.toString());
+  const third = (d) => {
+    events.push("third:" + d.toString());
+    setImmediate(() => {
+      holder.stream.removeAllListeners("data");
+      // "b" reaches this listener alone: it arrived, and the removed ones got nothing.
+      holder.stream.on("data", (later) => events.push("later:" + later.toString()));
+      holder.stream.write("y");
+    });
+  };
   holder.stream.on("data", first);
   holder.stream.on("data", second);
   holder.stream.on("data", third);
@@ -27,5 +39,4 @@ server.listen(0, "127.0.0.1", () => {
     holder.s2.on("close", () => { events.push("s2-close"); console.log(events.join("|")); });
   });
   holder.stream.write("x");
-  setTimeout(() => holder.stream.removeAllListeners("data"), 10);
 });
