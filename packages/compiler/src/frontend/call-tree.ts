@@ -412,7 +412,7 @@ const ROWS: readonly string[] = [
   "handover", // a codec passes its writer or reader to a nested codec: the callee is tested against the pinned one before the call
 ];
 
-const WALK_LIMIT = 30_000_000;
+const WALK_LIMIT = 12_000_000;
 
 class Flow {
   readonly has = new Set<Ob>();
@@ -422,6 +422,7 @@ class Flow {
 
 class Ob {
   why: string | null = null;
+  held: string | null = null;
   accessor = false;
   /** Read or written under a key that is not a literal. */
   computed = false;
@@ -548,6 +549,12 @@ class Walk {
       if (process.env["SCRIPTC_CALLTREE_TRACE"] !== undefined && this.steps > this.traced + 1_000_000) {
         this.traced = this.steps;
         process.stderr.write(`walk steps ${this.steps} queued ${this.queue.length} objects ${this.objects.length} frames ${this.every.length} ms ${(performance.now() - began).toFixed(0)}\n`);
+        const big: [number, string][] = [];
+        for (const o of this.objects) for (const [n, f] of o.slots) if (f.has.size > 200) big.push([f.has.size, `${o.name}.${n}`]);
+        for (const o of this.objects) for (const [n, f] of [["*", o.star], ["?", o.any]] as const) if (f !== null && f.has.size > 200) big.push([f.has.size, `${o.name}.${n}`]);
+        for (const fr of this.every) for (const [n, f] of fr.vars) if (f.has.size > 200) big.push([f.has.size, `var ${n}@${fr.fn === null ? 0 : this.at(fr.fn)}`]);
+        big.sort((a, b) => b[0] - a[0]);
+        process.stderr.write(`walk big ${big.length}: ${big.slice(0, 8).map(([n, name]) => `${n} ${name}`).join(", ")}\n`);
       }
     }
     if (this.queue.length > 0) this.broken = `not settled after ${this.steps} steps`;
@@ -613,6 +620,7 @@ class Walk {
       if (o.star !== null) this.edge(o.star, f);
       if (o.any !== null) this.edge(f, o.any);
       for (const p of o.protos) this.edge(this.slot(p, name), f);
+      if (o.held !== null) this.edge(f, this.sink(o.held));
     }
     return f;
   }
@@ -649,9 +657,11 @@ class Walk {
     o.why = why;
     if (o.kind === "builtin") return;
     const held = `held by ${o.name}, ${why}`;
-    const sink = this.sink(held.length > 300 ? `${held.slice(0, 300)}...` : held);
-    this.edge(this.any(o), sink);
+    o.held = held.length > 300 ? `${held.slice(0, 300)}...` : held;
+    const sink = this.sink(o.held);
+    for (const f of o.slots.values()) this.edge(f, sink);
     this.add(this.star(o), this.outside);
+    this.edge(this.star(o), sink);
     for (const p of o.protos) this.escape(p, `a prototype of ${o.name}, ${why}`);
     if (o.kind === "function") this.invoke(o, this.out, { fixed: [], rest: this.out }, sink, null, true);
   }
