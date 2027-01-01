@@ -16,6 +16,8 @@ ENVS.gap = { SCR_LAB_QUIET_DROP: '1' }
 ENVS.gap2 = { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }
 ENVS.one = { SCR_LAB_QUIET_DROP: '1', SCR_LAB_ONE_RULE: '1' }
 ENVS.one2 = { ...ENVS.one, SCR_LAB_KEEP_MS: '2000' }
+// LAB (viewlayout): the between-turns pace arms, one binary
+for (const [a, v] of [['p64', '64'], ['p64b', '64'], ['p32', '32'], ['p16', '16']]) ENVS[a] = { SCR_CYCLE_IDLE_PACE: v }
 const FULL = 'all,gap,gap2,one,one2,none'
 const SETS = { a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', est: FULL, first: FULL, burst: 'all,gap,gap2,node', final: 'base,all,base2,node' }
 ENVS.base2 = {} // the base binary once more: the spread of the same program
@@ -49,11 +51,13 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   const p = spawn(cmd, args, { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
   const r = { arm, windows: {}, lines: {}, db: {}, enc: {}, qd: {} }
   const db = await dbOpen(store); const snaps = []
-  let cur = null, msgs = 0, timer, rec, tail = '', etail = ''
-  const take = () => { try { r.windows[cur].push({ ...sample(p.pid), msgs }) } catch (e) { console.log(String(e)) } }
+  let cur = null, msgs = 0, timer, rec, tail = '', etail = '', freed = 0, passes = 0
+  const take = () => { try { r.windows[cur].push({ ...sample(p.pid), msgs, freed, passes }) } catch (e) { console.log(String(e)) } }
   p.stderr.on('data', (d) => {
     const lines = (etail + d.toString()).split('\n'); etail = lines.pop()
     for (const l of lines) {
+      const cp = l.match(/^\[cycpass\] visits=\d+ freed=(\d+)/)
+      if (cp) { freed += Number(cp[1]); passes++; continue }
       if (l.startsWith('[qd]')) {
         const q = l.match(/^\[qd\] (event|cluster).* net=(\d+)/)
         if (q && cur) ((r.qd[cur] ??= { event: [], cluster: [] })[q[1]]).push(Number(q[2]))
@@ -115,9 +119,13 @@ const runs = [], controls = []
 if (KIND === 'perf') {
   for (const a of ['all', 'none', 'node']) runs.push(await run(a, { idle: 0, win: PROOF ? 30 : 150, perf: true }))
 } else {
-  for (const a of order) runs.push(await run(a, KIND === 'd' ? { idle: 30, win: 60 } : PROOF ? { idle: 20, win: 30, after: 10 } : { idle: 30, win: KIND === 'burst' ? 272 : Number(process.env.LAB_GAP) >= 5000 ? 150 : 120 }))
+  for (const a of order) runs.push(await run(a, KIND === 'd' ? { idle: 30, win: 60 } : PROOF ? { idle: 20, win: 30, after: 10 } : { idle: 30, win: Number(process.env.LAB_WIN || 0) || (KIND === 'burst' ? 272 : Number(process.env.LAB_GAP) >= 5000 ? 150 : 120) }))
   // the control of the switched-off arms: what each env changes, counted in a short run of its own (the stat lines cost CPU, so never in a measured window)
-  for (const a of order.filter((x) => x !== 'node' && KIND !== 'd' && KIND !== 'burst')) controls.push(await run(a, { idle: 0, win: PROOF ? 15 : 40, stats: true, after: PROOF ? 5 : 40 }))
+  for (const a of order.filter((x) => x !== 'node' && KIND !== 'd' && KIND !== 'burst' && !process.env.LAB_NOCTL)) controls.push(await run(a, { idle: 0, win: PROOF ? 15 : 40, stats: true, after: PROOF ? 5 : 40 }))
+}
+for (const r of runs) {
+  const w = r.windows.pace ?? []
+  for (let i = 0; i < w.length; i++) if (KIND === 'long' && (i % 12 === 0 || i === w.length - 1)) console.log(`SERIES ${r.arm} minute=${((w[i].at - w[0].at) / 60000).toFixed(1)} msgs=${w[i].msgs} rss=${w[i].rss} hwm=${w[i].hwm} freed=${w[i].freed - w[0].freed} passes=${w[i].passes - w[0].passes} sched=${(w[i].sched - w[0].sched).toFixed(0)}`)
 }
 writeFileSync(`${out}/runs.json`, JSON.stringify({ program, rep: REP, gap: process.env.LAB_GAP, dir: process.env.LAB_DIR, kind: KIND, runs, controls }, null, 1))
 if (runs.some((r) => r.exit !== 0 || !(r.windows.pace?.length > 1) || !r.valid)) process.exit(1)

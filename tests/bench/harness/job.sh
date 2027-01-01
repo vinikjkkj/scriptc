@@ -57,6 +57,8 @@ if [ -n "${PACE:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
   if [ "$PACE" = build ]; then
     SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
+    # LAB (viewlayout): the same kept program relinked with one stderr line a pass, for the long run
+    (cd "$ZB_APP" && SCRIPTC_PROF_CFLAGS=-DSCR_CYC_PASS_STAT $BENCH_NODE "$(cli_of cand)" build "$(ls "$o"/build/*.keep.json | head -1)" --from-kept -o "$o/messaging-$store-$BACKEND-count.bin") || exit 1
     if [ -n "${WT_BASE_DIR:-}" ]; then
       SCC_CLI=$(cli_of base) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$BENCH_WORK/out/base" plain || exit 1
       cp "$BENCH_WORK/out/base/messaging-$store-$BACKEND.bin" "$o/base.bin" || exit 1
@@ -64,7 +66,7 @@ if [ -n "${PACE:-}" ]; then
     exit 0
   fi
   if [ -f "$o/base.bin" ]; then chmod +x "$o/base.bin"; export BASE_BIN=$o/base.bin; fi
-  bin=$o/messaging-$store-$BACKEND.bin; chmod +x "$bin"
+  bin=$o/messaging-$store-$BACKEND.bin; [ "${LAB_KIND:-}" = long ] && bin=$o/messaging-$store-$BACKEND-count.bin; chmod +x "$bin"
   $BENCH_NODE "$BENCH_DIR/harness/pace.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
 fi
 # DRAIN=1 (lab): the idle drain off | on in one binary, Node beside
