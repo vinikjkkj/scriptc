@@ -4,36 +4,36 @@ cli=$PWD/$1/packages/cli/dist/main.js
 rm -rf /tmp/v; mkdir -p /tmp/v
 TSC='{ "compilerOptions": { "target": "ES2020", "module": "CommonJS", "moduleResolution": "Node", "strict": true, "lib": ["ES2020", "dom"] } }'
 mk() { mkdir -p /tmp/v/$1; printf '%s\n' "$TSC" > /tmp/v/$1/tsconfig.json; printf '%s\n' '{ "name": "v", "private": true }' > /tmp/v/$1/package.json; cat > /tmp/v/$1/$2; }
-dts() { printf 'export declare const x: any\n' > /tmp/v/$1/m.d.ts; printf "import { x } from './m'\nconsole.log('up', typeof x)\n" > /tmp/v/$1/main.ts; }
+dts() { printf 'export declare const waproto: any\n' > /tmp/v/$1/m.d.ts; printf "import { waproto } from './m'\nconsole.log('up', typeof waproto)\n" > /tmp/v/$1/main.ts; }
 H='var o = Object.getOwnPropertyNames, r = (e, t) => function () { return t || (0, e[o(e)[0]])((t = { exports: {} }).exports, t), t.exports; }'
 mk exact m.js <<'X'; dts exact
 var e,t,n,o=Object.getOwnPropertyNames,r=(e,t)=>function(){return t||(0,e[o(e)[0]])((t={exports:{}}).exports,t),t.exports},k=r({"node_modules/protobufjs/src/roots.js"(e,t){}}),v=r({"node_modules/protobufjs/src/index-minimal.js"(e){var t=e;t.roots=k()}}),_=r({"node_modules/protobufjs/minimal.js"(e,t){t.exports=v()}})(),j=_.roots.default||(_.roots.default={});
 
 ;
 ;
-;module.exports.x=j.waproto;
+;module.exports.waproto=j.waproto;
 ;
 
 X
 mk hoisted m.js <<'X'; dts hoisted
 var e, t, n, o = Object.getOwnPropertyNames, r = (e, t) => function () { return t || (0, e[o(e)[0]])((t = { exports: {} }).exports, t), t.exports; }, k = r({ "a"(e, t) {} }), v = r({ "b"(e) { var t = e; t.roots = k() } }), _ = r({ "c"(e, t) { t.exports = v() } })();
-module.exports.x = 1;
+module.exports.waproto = 1;
 X
 mk tail m.js <<'X'; dts tail
 var o = Object.getOwnPropertyNames, r = (e, t) => function () { return t || (0, e[o(e)[0]])((t = { exports: {} }).exports, t), t.exports; }, k = r({ "a"(e, t) {} }), v = r({ "b"(e) { var t = e; t.roots = k() } }), _ = r({ "c"(e, t) { t.exports = v() } })(), j = _.roots.default || (_.roots.default = {});
-module.exports.x = j.waproto;
+module.exports.waproto = j.waproto;
 X
 mk both m.js <<'X'; dts both
 var e, t, n, o = Object.getOwnPropertyNames, r = (e, t) => function () { return t || (0, e[o(e)[0]])((t = { exports: {} }).exports, t), t.exports; }, k = r({ "a"(e, t) {} }), v = r({ "b"(e) { var t = e; t.roots = k() } }), _ = r({ "c"(e, t) { t.exports = v() } })(), j = _.roots.default || (_.roots.default = {});
-module.exports.x = j.waproto;
+module.exports.waproto = j.waproto;
 X
 mk tail-one m.js <<'X'; dts tail-one
 var o = Object.getOwnPropertyNames, r = (e, t) => function () { return t || (0, e[o(e)[0]])((t = { exports: {} }).exports, t), t.exports; }, k = r({ "a"(e, t) {} })(), j = k.d || (k.d = {});
-module.exports.x = j.w;
+module.exports.waproto = j.w;
 X
 mk nowrap-tail m.js <<'X'; dts nowrap-tail
 var _ = (function () { var m = {}; return m })(), j = _.roots || (_.roots = {});
-module.exports.x = j.w;
+module.exports.waproto = j.w;
 X
 for d in /tmp/v/*/; do
   v=$(basename $d); cd $d
