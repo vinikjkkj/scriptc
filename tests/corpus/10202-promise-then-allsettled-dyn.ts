@@ -27,12 +27,13 @@ function intercept(connections: any): void {
   });
 }
 
+// The delays are 200 ms apart: the order of the lines must not depend on a stall between the creation of two timers.
 const conns = [
-  { ask: () => reply("one", 40) },
+  { ask: () => reply("one", 410) },
   { ask: () => failing(10) },
-  { ask: () => reply("two", 20) },
+  { ask: () => reply("two", 210) },
 ];
 
 intercept(conns);
 console.log("intercepted");
-setTimeout(() => console.log("tick"), 100);
+setTimeout(() => console.log("tick"), 610);

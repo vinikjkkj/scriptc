@@ -26,8 +26,9 @@ async function report(entries: any): Promise<void> {
   }
 }
 
+// The delays are 200 ms apart: the order of the lines must not depend on a stall between the creation of two timers.
 async function main(): Promise<void> {
-  await report([ok("x", 40), bad("boom", 10), 9, ok("y", 20)]);
+  await report([ok("x", 410), bad("boom", 10), 9, ok("y", 210)]);
   await report([]);
   console.log("end");
 }
