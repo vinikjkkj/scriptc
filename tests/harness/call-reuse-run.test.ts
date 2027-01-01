@@ -89,14 +89,14 @@ function twice(list, defs, n, filled) {
 function destread(list, defs, n) {
   const all = new Array(n);
   for (let i = 0; i < n; i++) all[i] = 0;
-  for (let i = 0; i < n; i++) all[i] = conv(list[i], all[40].type, defs[i]);
+  for (let i = 0; i < n; i++) all[i] = conv(list[i], 'utf8', all[40].type);
   console.log(all[39].value, all[41].value, all[n - 1].value);
 }
 function aliasread(list, defs, n) {
   const all = new Array(n);
   const other = all;
   for (let i = 0; i < n; i++) all[i] = 0;
-  for (let i = 0; i < n; i++) all[i] = conv(list[i], other[40].type, defs[i]);
+  for (let i = 0; i < n; i++) all[i] = conv(list[i], 'utf8', other[40].type);
   console.log(all[39].value, all[41].value, all[n - 1].value);
 }
 function destsource(list, defs, n) {
@@ -127,7 +127,7 @@ const list = m.list;
 const defs = m.defs;
 if (row === 'changed') defs[501] = u(new Def(8, 32));
 if (row === 'replaced') defs[501] = u({ columnType: 8, flags: 0 });
-if (row === 'frozen') defs[501] = Object.freeze(u({ columnType: 8, flags: 0 }));
+if (row === 'frozen') defs[501] = u(Object.freeze({ columnType: 8, flags: 0 }));
 if (row === 'getter') {
   defs[501] = u({ columnType: 253 });
   Object.defineProperty(defs[501], 'flags', { get: function () { effects++; return 32; }, enumerable: true });
@@ -184,8 +184,8 @@ const ROWS: [string, string[]][] = [
 ];
 
 const REFUSED: [string, RegExp][] = [
-  ["destread", /operand 1 reads the destination/],
-  ["aliasread", /operand 1 reads the destination/],
+  ["destread", /operand 2 reads the destination/],
+  ["aliasread", /operand 2 reads the destination/],
   ["destsource", /operand 0 reads the destination/],
   ["destbound", /the bound reads the destination/],
 ];
