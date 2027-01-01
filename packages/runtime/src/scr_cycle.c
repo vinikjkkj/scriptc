@@ -45,6 +45,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* Every heap object's first member is `size_t rc` (SCR_RC, scr_cyc_pass.h). */
 
@@ -2531,12 +2532,36 @@ static void scr_collect_white(void *obj) {
   }
 }
 
+/* LAB (viewlayout): SCR_LAB_PEAK=1, one line at the begin and end of each pass: resident peak, and the three collector lists. */
+extern size_t scr_lab_caps(size_t *wl, size_t *white);
+static void scr_lab_peak(int end) {
+  static int on = -1;
+  if (on < 0) on = getenv("SCR_LAB_PEAK") != NULL;
+  if (!on) return;
+  long hwm = 0, rss = 0;
+  char line[128];
+  FILE *f = fopen("/proc/self/status", "r");
+  if (f) {
+    while (fgets(line, sizeof line, f)) {
+      if (!strncmp(line, "VmHWM:", 6)) hwm = atol(line + 6);
+      if (!strncmp(line, "VmRSS:", 6)) rss = atol(line + 6);
+    }
+    fclose(f);
+  }
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  size_t wl, white, roots = scr_lab_caps(&wl, &white);
+  fprintf(stderr, "[peak] %c t=%lld visits=%zu freed=%zu live=%zu nroots=%zu caps=%zu,%zu,%zu hwm=%ld rss=%ld\n", end ? 'e' : 'b',
+          (long long)ts.tv_sec * 1000000 + ts.tv_nsec / 1000, scr_cyc_visits, end ? scr_nwhite : (size_t)0, scr_cyc_live, scr_nroots, roots, wl, white, hwm, rss);
+}
+
 /* After the walk, before the teardowns: did this pass pay, and where the heap stands for the growth tests. */
 static __attribute__((noinline, minsize)) void scr_cyc_repace(void) {
   bool paid = scr_cyc_visits < SCR_CYC_COSTLY + scr_nwhite * SCR_CYC_YIELD_DIV;
 #ifdef SCR_CYC_PASS_STAT /* tests/harness/cycle-walk-floor.test.ts: one line a pass */
   fprintf(stderr, "[cycpass] visits=%zu freed=%zu\n", scr_cyc_visits, scr_nwhite);
 #endif
+  scr_lab_peak(1);
   scr_cyc_backoff = paid ? 1 : scr_cyc_backoff < SCR_CYC_BACKOFF_MAX ? scr_cyc_backoff * 2 : SCR_CYC_BACKOFF_MAX;
   scr_cyc_visits = 0;
   scr_cyc_grown_at = (scr_cyc_live - scr_nwhite) / 8u * 9u;
@@ -2552,6 +2577,7 @@ void scr_collect_cycles(void) {
   if (scr_cyc_floor == SIZE_MAX || scr_nroots == 0) return; /* SIZE_MAX is the floor of a running pass */
   scr_cyc_floor = SIZE_MAX; /* the release path's inline trigger test cannot fire while a pass runs */
   SCR_CS_PASS_BEGIN();
+  scr_lab_peak(0);
 
   /* markRoots: keep live candidates (still purple), drop the rest — an
    * object re-retained since buffering is black; one grayed by an earlier
@@ -2613,4 +2639,10 @@ void scr_collect_cycles(void) {
   scr_cyc_floor = scr_cyc_thr_base; /* 0 when the env was never read: the next release takes the slow path, which reads it */
   /* The sweep is over and nothing is walking: parked dyn buffers past their keep size go back to the allocator. */
   if (scr_cyc_idle_trim_hook != NULL) scr_cyc_idle_trim_hook();
+}
+
+size_t scr_lab_caps(size_t *wl, size_t *white) {
+  *wl = scr_wl_cap;
+  *white = scr_white_cap;
+  return scr_roots_cap;
 }

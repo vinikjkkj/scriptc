@@ -259,6 +259,19 @@ jobs:
           PERF: ${{ inputs.perf }}
           THREADS: ${{ inputs.threads }}
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
+      - name: Where the resident peak is reached, by pace
+        if: ${{ contains(inputs.extra_env, 'LABPEAK=1') }}
+        working-directory: benchsrc
+        env:
+          WT_DIR: ${{ github.workspace }}/wt
+        run: |
+          set -o pipefail
+          export INFLIGHT=50
+          x=$(find "$BENCH_WORK/out" -type f -name "*.bin" | head -1); [ -n "$x" ] || { echo "no binary"; exit 1; }
+          x=$(realpath "$x"); echo "BIN $x $(sha256sum "$x" | cut -c1-16)"
+          . tests/bench/harness/env.sh
+          bash tests/bench/harness/mkbench.sh redis messaging
+          node tests/bench/harness/peak.mjs redis 7 "$x"
       # every file a run writes: logs, pmon and smaps json, stdout/stderr, callgrind/massif output, layout profile and order.txt, whatever extra_env pointed @OUT@ at
       - uses: actions/upload-artifact@v4
         if: always()
