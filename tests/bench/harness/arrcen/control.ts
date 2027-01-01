@@ -8,7 +8,8 @@ function copy(reversed: boolean): string[] {
   if (reversed) a.reverse();
   return a;
 }
-const keep: string[][] = [copy(false), copy(false), copy(true)];
+const keep: string[][] = [];
+for (let i = 0; i < 3; i++) keep.push(copy(i === 2)); // one call site: the groups are per allocation site
 
 async function crossing(values: any[]): Promise<number> {
   await gate;
