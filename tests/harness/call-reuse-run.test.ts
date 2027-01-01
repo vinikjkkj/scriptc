@@ -134,7 +134,7 @@ if (row === 'getter') {
 }
 if (row === 'proxy') defs[501] = new Proxy(u({ columnType: 8, flags: 0 }), { get: function (t, k) { effects++; return t[k]; } });
 if (row === 'hole') delete list[501];
-if (row === 'accessor') Object.defineProperty(list, 501, { get: function () { effects++; return u('got'); }, enumerable: true });
+if (row === 'accessor') Object.defineProperty(list, '501', { get: function () { effects++; return u('got'); }, enumerable: true });
 if (row === 'bigint') list[501] = u(10n);
 if (row === 'nan') { list[501] = u(NaN); list[502] = u(0); list[503] = u(-0); list[504] = u(0); }
 if (row === 'throw') list[501] = u('boom');
