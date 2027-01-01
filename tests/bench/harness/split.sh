@@ -7,7 +7,7 @@
 set -eu
 . "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 step=${1:?step}; shift
-if [ "$step" != marg ] && [ "$step" != ledger ]; then side=${1:?side}; shift; fi
+if [ "$step" != marg ] && [ "$step" != ledger ] && [ "$step" != pace ]; then side=${1:?side}; shift; fi
 if [ "$step" = extra ]; then kind=${1:?kind}; shift; fi
 program=${1:?program}; store=${program#messaging-}
 [ "$program" != rest ] || { echo "split runs are for the messaging programs"; exit 2; }
@@ -70,6 +70,33 @@ case "$step" in
       fi
     fi
     $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" "${sizes//+/,}" "$MARG_PAIRS" "$store" "${arms[@]}" | tee -a "$BENCH_WORK/marg-$MARG_JOB.txt" ;;
+  pace)
+    k=$BENCH_WORK/kept; mkdir -p "$k"; tar -C "$k" -xzf "$BENCH_WORK/c/c-cand.tar.gz"; x=$BENCH_WORK/pace.bin
+    (cd "$ZB_APP" && SCRIPTC_PROF_CFLAGS="-DSCR_CYCSTAT_ON -DSCR_CYC_PASS_STAT -include $WT_DIR/tests/perf/cycstat/scr_cyc_stat.h" $BENCH_NODE "$WT_DIR/packages/cli/dist/main.js" build "$(ls "$k"/*.keep.json | head -1)" --from-kept -o "$x")
+    one() { # <pace> <scenario or all> <msgs> <rep>
+      $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$store"
+      rc=0; (cd "$TREE" && env SCR_CYCLE_IDLE_PACE=$1 ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=$3 $([ "$2" = all ] || echo ZAPO_BENCH_SCENARIOS=$2) /usr/bin/time -f "MAXRSSKB %M" "$x" > /dev/null 2> "$BENCH_WORK/pace.err") || rc=$?
+      awk -v t="PACE pace=$1 ph=$2 msgs=$3 rep=$4 rc=$rc" '/^\[cycpass\]/{split($0,a,/[= ]/); v+=a[3]; p++} /^\[cycstat\] passes=/{split($0,b,/[= ]/); ps=b[3]; ro=b[5]; fr=b[7]} /^MAXRSSKB/{m=$2} END{print t, "passes=" ps, "roots=" ro, "freed=" fr, "visits=" v+0, "passlines=" p+0, "peak_kb=" m}' "$BENCH_WORK/pace.err"
+    }
+    for r in 1 2; do for ph in send_1to1 send_group recv_1to1 recv_group; do for n in 2000 5000; do for p in 64 32 16; do one $p $ph $n $r; done; done; done
+      for p in 64 32 16; do one $p all 5000 $r; done; done | tee "$ART/pace.txt"
+    python3 - "$ART/pace.txt" <<'PY'
+import sys,re,collections as C
+g=C.defaultdict(list)
+for l in open(sys.argv[1]):
+    d=dict(x.split('=') for x in l.split()[1:])
+    g[(d['ph'],int(d['pace']),int(d['msgs']))].append(d)
+mean=lambda v,k: sum(float(x[k]) for x in v)/len(v)
+for ph in ['send_1to1','send_group','recv_1to1','recv_group']:
+    for p in (64,32,16):
+        a,b=g[(ph,p,2000)],g[(ph,p,5000)]
+        s=' '.join(f"{k}/msg={(mean(b,k)-mean(a,k))/3000:.3f}" for k in ('passes','visits','roots','freed'))
+        print(f"PACETAB {ph} pace={p} {s} peak_kb@5000={mean(b,'peak_kb'):.0f} [{min(int(x['peak_kb']) for x in b)},{max(int(x['peak_kb']) for x in b)}]")
+for p in (64,32,16):
+    v=g[('all',p,5000)]
+    print(f"PACETAB all pace={p} passes={mean(v,'passes'):.0f} visits={mean(v,'visits'):.0f} peak_kb={mean(v,'peak_kb'):.0f} [{min(int(x['peak_kb']) for x in v)},{max(int(x['peak_kb']) for x in v)}]")
+PY
+    ;;
   ledger)
     store=${program#messaging-}; x=$BENCH_WORK/out/cand/$bin; chmod +x "$x"
     mkdir -p "$BENCH_WORK/kept"; tar -C "$BENCH_WORK/kept" -xzf "$BENCH_WORK/c/c-cand.tar.gz"
