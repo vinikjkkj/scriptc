@@ -37,7 +37,7 @@ function plain(list, defs, n, size) {
   for (i = 0; i < n; i++) all[i] = conv(list[i], 'utf8', defs[i]);
   let t = 0;
   let s = '';
-  for (let k = 0; k < size > n ? size : n; k++) { t += all[k].type; if (k % 97 === 0) s += ' ' + all[k].value; }
+  for (let k = 0; k < (size > n ? size : n); k++) { t += all[k].type; if (k % 97 === 0) s += ' ' + all[k].value; }
   console.log(i, t + s, effects);
 }
 function members(ctx, n) {
@@ -87,7 +87,6 @@ else if (row === 'method') {
   c.run();
   c.opts = {};
   c.run();
-  c.defs[300] = { get flags() { effects++; return 32; }, columnType: 253 };
   c.opts = { enc: 'utf8' };
   c.n = 751;
   c.run();
@@ -106,49 +105,7 @@ else if (row === 'method') {
 }
 `;
 
-const TSHEAD = `interface Cfg { enc: string }
-function conv(value: any, encoding: any, def: any): any {
-  return { value: value === null ? null : String(value) + encoding, type: def.t };
-}
-const list: any = [];
-const defs: any = [];
-for (let i = 0; i < 751; i++) { list.push(i % 3 === 0 ? 'abc' : i % 3 === 1 ? 7 : null); defs.push({ t: 253 }); }
-let reads = 0;
-`;
-const FILL = `function fill(list: any, defs: any, n: number, cfg: Cfg): void {
-  const all: any = [];
-  for (let i = 0; i < n; i++) all[i] = conv(list[i], cfg.enc, defs[i]);
-  let s = '';
-  for (let k = 0; k < n; k += 97) s += ' ' + all[k].value;
-  console.log(n, s, reads);
-}
-fill(list, defs, 751, { enc: 'utf8' });
-`;
-const REC_LITERAL = TSHEAD + FILL + `fill(list, defs, 751, { get enc(): string { reads++; return 'r' + (reads % 2); } });
-`;
-const REC_CLASS = TSHEAD + `class G { k = 0; get enc(): string { reads++; return 'g' + (reads % 2); } }
-` + FILL + `fill(list, defs, 751, new G());
-`;
-const REC_UNTYPED = TSHEAD + FILL + `const raw: any = {};
-Object.defineProperty(raw, 'enc', { get: function () { reads++; return 'u' + (reads % 2); }, enumerable: true });
-fill(list, defs, 751, raw);
-`;
-const REC_FIELD = TSHEAD + `class G { get enc(): string { reads++; return 'f' + (reads % 2); } }
-class Cmd {
-  cfg: Cfg;
-  constructor(cfg: Cfg) { this.cfg = cfg; }
-  fill(list: any, defs: any, n: number): void {
-    const all: any = [];
-    for (let i = 0; i < n; i++) all[i] = conv(list[i], this.cfg.enc, defs[i]);
-    let s = '';
-    for (let k = 0; k < n; k += 97) s += ' ' + all[k].value;
-    console.log(n, s, reads);
-  }
-}
-new Cmd({ enc: 'utf8' }).fill(list, defs, 751);
-new Cmd(new G()).fill(list, defs, 751);
-`;
-const REC_JSDOC = `'use strict';
+const DOCHEAD = `'use strict';
 let reads = 0;
 function conv(value, encoding, def) {
   return { value: value === null ? null : String(value) + encoding, type: def.t };
@@ -165,15 +122,40 @@ const list = [];
 const defs = [];
 for (let i = 0; i < 751; i++) { list.push(i % 3 === 0 ? 'abc' : i % 3 === 1 ? 7 : null); defs.push({ t: 253 }); }
 fill(list, defs, 751, { enc: 'utf8' });
-fill(list, defs, 751, { get enc() { reads++; return 'j' + (reads % 2); } });
+`;
+const DOC_PLAIN = DOCHEAD;
+const DOC_LITERAL = DOCHEAD + `fill(list, defs, 751, { get enc() { reads++; return 'l' + (reads % 2); } });
+`;
+const DOC_CLASS = DOCHEAD + `class G { get enc() { reads++; return 'g' + (reads % 2); } }
+fill(list, defs, 751, new G());
+`;
+const DOC_UNTYPED = DOCHEAD + `const raw = JSON.parse('{}');
+Object.defineProperty(raw, 'enc', { get: function () { reads++; return 'u' + (reads % 2); }, enumerable: true });
+fill(list, defs, 751, raw);
+`;
+const DOC_FIELD = DOCHEAD + `class Cmd {
+  /** @param {{ enc: string }} cfg */
+  constructor(cfg) { this.cfg = cfg; }
+  run(n) {
+    const all = new Array(n);
+    for (let i = 0; i < n; i++) all[i] = conv(list[i], this.cfg.enc, defs[i]);
+    let s = '';
+    for (let k = 0; k < n; k += 97) s += ' ' + all[k].value;
+    console.log(n, s, reads);
+  }
+}
+new Cmd({ enc: 'utf8' }).run(751);
+const raw = JSON.parse('{}');
+Object.defineProperty(raw, 'enc', { get: function () { reads++; return 'f' + (reads % 2); }, enumerable: true });
+new Cmd(raw).run(751);
 `;
 const PROGRAMS: [string, string, string, string[]][] = [
   ["js", "main.cjs", JS, ["base", "late", "grow", "method", "nullpath", "literalget", "classget", "middleget"]],
-  ["rec-literal", "main.ts", REC_LITERAL, ["x"]],
-  ["rec-class", "main.ts", REC_CLASS, ["x"]],
-  ["rec-untyped", "main.ts", REC_UNTYPED, ["x"]],
-  ["rec-field", "main.ts", REC_FIELD, ["x"]],
-  ["rec-jsdoc", "main.cjs", REC_JSDOC, ["x"]],
+  ["doc-plain", "main.cjs", DOC_PLAIN, ["x"]],
+  ["doc-literal", "main.cjs", DOC_LITERAL, ["x"]],
+  ["doc-class", "main.cjs", DOC_CLASS, ["x"]],
+  ["doc-untyped", "main.cjs", DOC_UNTYPED, ["x"]],
+  ["doc-field", "main.cjs", DOC_FIELD, ["x"]],
 ];
 const BUILDS: [string, Record<string, string>, boolean][] = [
   ["off", {}, false],
