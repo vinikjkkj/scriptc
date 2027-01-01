@@ -22,6 +22,7 @@ $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$SCC_CLI" build "tree/pa
 rc=$?
 set -e
 secs=$(( $(date +%s) - s ))
+grep -a "^CALLTREE" "$O/messaging-$S-$BE$suffix.build.log" | cut -c1-1500 || true
 echo "rc=$rc secs=$secs variant=$VAR" | tee -a "$O/messaging-$S-$BE$suffix.build.log"
 [ $rc -eq 0 ] && cp "$BUILD" "$O/messaging-$S-$BE$suffix.bin"
 echo "$S $BE $VAR$TAG rc=$rc build_secs=$secs" >> "$O/build-summary.txt"
