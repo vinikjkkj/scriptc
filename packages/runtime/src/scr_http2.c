@@ -439,6 +439,7 @@ typedef struct {
   ScrStr **names;  /* each +1 */
   ScrStr **values; /* each +1 */
   size_t n, cap;
+  bool bad; /* a field nghttp2 answers with a stream PROTOCOL_ERROR */
 } ScrH2Headers;
 
 static void scr_h2_headers_push(ScrH2Headers *h, ScrStr *name /*moves*/, ScrStr *value /*moves*/) {
@@ -463,6 +464,37 @@ static void scr_h2_headers_free(ScrH2Headers *h) {
   memset(h, 0, sizeof *h);
 }
 
+/* nghttp2's field rules, which are what Node sees on both ends (nghttp2_check_header_name / _value with the RFC 9113 whitespace rule). */
+static bool scr_h2_token_char(unsigned char c) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+         (c != 0 && strchr("!#$%&'*+-.^_`|~", c) != NULL);
+}
+
+static bool scr_h2_value_ok(const char *v, size_t n) {
+  if (n > 0 && (v[0] == ' ' || v[0] == '\t' || v[n - 1] == ' ' || v[n - 1] == '\t')) return false;
+  for (size_t i = 0; i < n; i++) {
+    unsigned char c = (unsigned char)v[i];
+    if ((c < 0x20 && c != '\t') || c == 0x7f) return false;
+  }
+  return true;
+}
+
+/* A received field: an invalid regular one is dropped without a word; an invalid pseudo-header, or a name with an upper-case letter, fails the
+ * stream (the caller answers `bad`). The dynamic table was already updated by the decoder. */
+static void scr_h2_headers_accept(ScrH2Headers *h, const char *name, size_t name_len, const char *value, size_t value_len) {
+  if (name_len > 0 && name[0] == ':') {
+    if (!scr_h2_value_ok(value, value_len)) h->bad = true;
+  } else {
+    bool ok = name_len > 0;
+    for (size_t i = 0; i < name_len; i++) {
+      if (name[i] >= 'A' && name[i] <= 'Z') h->bad = true;
+      ok = ok && scr_h2_token_char((unsigned char)name[i]);
+    }
+    if (!ok || !scr_h2_value_ok(value, value_len)) return;
+  }
+  scr_h2_headers_push(h, scr_str_new(name, name_len), scr_str_new(value, value_len));
+}
+
 /* Decode a complete header block into `out`. False = COMPRESSION_ERROR. */
 static bool scr_h2_hpack_decode(ScrH2Dyntab *t, const uint8_t *p, size_t n, ScrH2Headers *out) {
   const uint8_t *end = p + n;
@@ -475,7 +507,7 @@ static bool scr_h2_hpack_decode(ScrH2Dyntab *t, const uint8_t *p, size_t n, ScrH
       const char *nm, *vl;
       size_t nl, vll;
       if (idx == 0 || !scr_h2_table_lookup(t, idx, &nm, &nl, &vl, &vll)) return false;
-      scr_h2_headers_push(out, scr_str_new(nm, nl), scr_str_new(vl, vll));
+      scr_h2_headers_accept(out, nm, nl, vl, vll);
       continue;
     }
     if ((b & 0xe0) == 0x20) {
@@ -513,7 +545,7 @@ static bool scr_h2_hpack_decode(ScrH2Dyntab *t, const uint8_t *p, size_t n, ScrH
       return false;
     }
     if (incremental) scr_h2_dyntab_add(t, name, name_len, value, value_len);
-    scr_h2_headers_push(out, scr_str_new(name, name_len), scr_str_new(value, value_len));
+    scr_h2_headers_accept(out, name, name_len, value, value_len);
     if (name_owned) free(name);
     free(value);
   }
@@ -1796,12 +1828,46 @@ static ScrStr *scr_h2_pairs_pseudo(ScrArr *pairs, const char *name) {
   return NULL;
 }
 
+/* A name Node refuses to encode: not an HTTP token. Pseudo-headers are placed by the caller and '' is skipped. */
+static bool scr_h2_name_refused(const char *name, size_t n) {
+  if (n == 0 || name[0] == ':') return false;
+  for (size_t i = 0; i < n; i++) {
+    if (!scr_h2_token_char((unsigned char)name[i])) return true;
+  }
+  return false;
+}
+
+/* respond()/request() with such a name: Node's synchronous TypeError, and nothing reaches the wire. */
+static bool scr_h2_refuse_names(ScrArr *pairs /*borrowed, nullable*/) {
+  if (!pairs) return false;
+  size_t n = (size_t)scr_arr_len(pairs);
+  for (size_t i = 0; i + 1 < n; i += 2) {
+    ScrStr *name = scr_arr_get_ref(pairs, (double)i);
+    if (scr_h2_name_refused(name->data, name->len)) {
+      static const char head[] = "Header name must be a valid HTTP token [\"";
+      size_t hl = sizeof head - 1, len = hl + name->len + 2;
+      char *msg = malloc(len);
+      if (!msg) scr_h2_oom();
+      memcpy(msg, head, hl);
+      memcpy(msg + hl, name->data, name->len);
+      memcpy(msg + hl + name->len, "\"]", 2);
+      scr_str_release(name);
+      scr_throw_error_msg_code(SCR_ERR_TYPE, msg, len, "ERR_INVALID_HTTP_TOKEN");
+      free(msg);
+      return true;
+    }
+    scr_str_release(name);
+  }
+  return false;
+}
+
 /* ── stream API (respond / write / end / close / destroy / events) ───── */
 
 void scr_http2_stream_respond(ScrH2Stream *st, ScrArr *pairs /*borrowed, nullable*/,
                                bool end_stream) {
   ScrH2Session *s = st->sess;
   if (st->destroyed || st->respond_sent || !scr_h2_sock_alive(s)) return;
+  if (scr_h2_refuse_names(pairs)) return;
   st->respond_sent = true;
   ScrH2Buf block = {0};
   ScrStr *status = scr_h2_pairs_pseudo(pairs, ":status");
@@ -2015,6 +2081,12 @@ static void scr_h2_fire_stream_list(ScrNetLs *ls, ScrH2Stream *st, ScrArr *pairs
 
 static void scr_h2_dispatch_headers(ScrH2Session *s, int32_t stream_id, uint8_t flags,
                                      ScrH2Headers *h) {
+  if (h->bad) {
+    ScrH2Stream *rejected = scr_h2_find_stream(s, stream_id);
+    if (rejected) scr_http2_stream_close(rejected, 1 /* NGHTTP2_PROTOCOL_ERROR */, NULL);
+    else scr_h2_send_rst(s, stream_id, 1);
+    return;
+  }
   bool end_stream = (flags & SCR_H2_FLAG_END_STREAM) != 0;
   double fl = (double)(flags & (SCR_H2_FLAG_END_STREAM | SCR_H2_FLAG_END_HEADERS));
   if (!s->client) {
@@ -2087,6 +2159,13 @@ static void scr_h2_compat_respond(void *p, double status, ScrStr *const *names,
   ScrH2Stream *st = (ScrH2Stream *)p;
   ScrH2Session *s = st->sess;
   if (st->destroyed || st->respond_sent || !scr_h2_sock_alive(s)) return;
+  /* res.setHeader/writeHead: Node has no call to throw from at this point, it resets the stream and the peer sees INTERNAL_ERROR */
+  for (size_t i = 0; i < nheaders; i++) {
+    if (scr_h2_name_refused(names[i]->data, names[i]->len)) {
+      scr_http2_stream_close(st, 2 /* NGHTTP2_INTERNAL_ERROR */, NULL);
+      return;
+    }
+  }
   st->respond_sent = true;
   ScrH2Buf block = {0};
   char stbuf[16];
@@ -2458,6 +2537,7 @@ ScrH2Stream *scr_http2_session_request(ScrH2Session *s, ScrArr *pairs /*borrowed
                              63, "ERR_HTTP2_INVALID_SESSION");
     return NULL;
   }
+  if (scr_h2_refuse_names(pairs)) return NULL;
   ScrH2Stream *st = scr_h2_stream_new(s, s->next_stream_id);
   s->next_stream_id += 2;
   ScrStr *method = scr_h2_pairs_pseudo(pairs, ":method");
