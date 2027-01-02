@@ -23429,6 +23429,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28880-any-held-instance-cast-keeps-the-instance.ts": {
+   "order": [
+    "<repo>/tests/corpus/28880-any-held-instance-cast-keeps-the-instance.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2891-regex-into-the-checked-dynamic-tree.ts": {
    "order": [
     "<repo>/tests/corpus/2891-regex-into-the-checked-dynamic-tree.ts"
