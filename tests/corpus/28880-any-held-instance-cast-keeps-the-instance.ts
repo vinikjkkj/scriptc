@@ -1,8 +1,14 @@
-// A class instance held as `any` or `unknown` and read as a record of its data members is the same object: writes go both ways and the
-// identity holds. It was a copy.
+// A class instance held as `any` or `unknown` and read as a record of its data members at the same types is the same object: writes go
+// both ways and the identity holds. It was a copy. A record that widens a member keeps the copy, so that writing or deleting what the
+// class slot cannot hold still runs; only the record side of it is printed.
 interface Row {
+  a: string | null;
+  b: number;
+  d: number;
+}
+interface Wide {
   a?: string | null;
-  b?: number;
+  b?: number | string;
   d?: number;
 }
 class Box {
@@ -32,7 +38,7 @@ function asserted(): void {
 asserted();
 
 function set(r: Row): void {
-  r.a = "argument";
+  r.a = null;
   r.d = 40;
 }
 function passed(): void {
@@ -78,3 +84,20 @@ function reassigned(): void {
   console.log(view.a, view.b);
 }
 reassigned();
+
+function clear(r: Wide): void {
+  r.a = undefined;
+  r.d = undefined;
+  console.log(r.a, r.d, "a" in r, Object.keys(r).join());
+  console.log(JSON.stringify(r));
+}
+function text(r: Wide): void {
+  r.b = "s";
+  console.log(r.b, JSON.stringify(r));
+}
+function widened(): void {
+  const held: any = new Box();
+  clear(held);
+  text(held);
+}
+widened();
