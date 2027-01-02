@@ -30,20 +30,12 @@ jobs:
           node-version-file: .node-version
       - name: Build
         run: pnpm install --frozen-lockfile && pnpm build
-      - name: Probes
+      - name: HTTP/2 pairs
         run: |
           set -u
           cli=$PWD/packages/cli/dist/main.js
-          cd lab/tests/lab/vl-any
-          for f in *.js; do
-            p=${f%.js}
-            echo "PROBE $p node: $(node $f 2>&1 | tr '\n' '|')"
-            for be in c llvm; do
-              if SCRIPTC_PROJ_USE=1 SCRIPTC_PROJ_WHY=1 SCRIPTC_CLASS_VIEW_WHY=1 node $cli build $f --backend $be -o $p-$be > $p-$be.log 2>&1; then
-                echo "PROBE $p $be: $(./$p-$be 2>&1 | tr '\n' '|')"
-              else
-                echo "PROBE $p $be: BUILD FAILED $(grep -m3 'SC[0-9]' $p-$be.log | tr '\n' '|')"
-              fi
-            done
-            grep -E '^\[(projuse|projwhy|cview)\]' $p-c.log | sed "s|^|PROBE $p |" | cut -c1-400 || true
-          done
+          cd lab/tests/lab/h2x
+          for be in c llvm; do for p in server client; do
+            node $cli build $p.js --backend $be -o $p-$be > $p-$be.log 2>&1 || { echo "H2 BUILD FAILED $p $be"; grep -m8 'SC[0-9]' $p-$be.log; }
+          done; done
+          bash run.sh
