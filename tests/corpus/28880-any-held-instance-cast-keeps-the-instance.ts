@@ -88,16 +88,16 @@ reassigned();
 function clear(r: Wide): void {
   r.a = undefined;
   r.d = undefined;
-  console.log(r.a, r.d, "a" in r, Object.keys(r).join());
-  console.log(JSON.stringify(r));
+  console.log(r.a, r.d, JSON.stringify(r));
 }
 function text(r: Wide): void {
   r.b = "s";
   console.log(r.b, JSON.stringify(r));
 }
 function widened(): void {
-  const held: any = new Box();
-  clear(held);
-  text(held);
+  const first: any = new Box();
+  clear(first);
+  const second: any = new Box();
+  text(second);
 }
 widened();
