@@ -23,6 +23,7 @@ api.on("stream", (stream, headers) => {
 
 const compat = http2.createServer((req, res) => {
   const url = String(req.url);
+  if (url === "/held") return; // left open: the client resets it with an error code
   if (url === "/set-lf") res.setHeader("x-cr", "a\nb");
   if (url === "/set-name") res.setHeader("x\nname", "v");
   res.setHeader("x-ok", "compat");
@@ -54,6 +55,7 @@ function ask(port: number, path: string): Promise<void> {
       done();
     });
     stream.end();
+    if (path === "/held") setTimeout(() => { stream.close(2); }, 50);
   });
 }
 
@@ -77,6 +79,8 @@ async function run(port: number, compatPort: number): Promise<void> {
   await ask(port, "/refused");
   await ask(compatPort, "/set-lf");
   await ask(compatPort, "/set-name");
+  await ask(compatPort, "/held");
+  await ask(compatPort, "/after");
   api.close();
   compat.close();
 }

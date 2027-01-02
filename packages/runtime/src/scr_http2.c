@@ -703,6 +703,7 @@ struct ScrH2Stream {
    * ownership cycle (res holds the stream through the ops vtable) */
   ScrHttpReq *compat_req;
   ScrHttpRes *compat_res;
+  bool compat; /* stays set past the settle: Node's compat layer listens for the stream's 'error', so it is never uncaught */
   /* recv queue (paused-mode buffering), one node per DATA frame */
   ScrH2Chunk *rq_head, *rq_tail;
   /* send buffer for window-blocked bytes */
@@ -1166,7 +1167,7 @@ static void scr_h2_proto_sweep(void) {
         /* Nonzero codes error first — except NO_ERROR and CANCEL (Node's
          * rule on both the closing and the receiving side). */
         uint32_t code = st->rst_code;
-        if (code != 0 && code != 8 && !scr_exc_pending()) {
+        if (code != 0 && code != 8 && (st->err_ls.n > 0 || !st->compat) && !scr_exc_pending()) {
           const char *name = scr_h2_code_name(code);
           char msg[80];
           int n = name != NULL
@@ -2259,6 +2260,7 @@ static void scr_h2_compat_dispatch(ScrH2Session *s, ScrH2Stream *st, const ScrH2
   }
   ScrHttpRes *res = scr_http_h2_res_new(s->sock, st);
   scr_http_res_set_req(res, req); /* res.req — the compat pair's backref */
+  st->compat = true;
   st->compat_req = scr_http_req_retain(req);
   st->compat_res = scr_http_res_retain(res);
   /* the req owns the READ side: the stream's own 'end' bookkeeping is
